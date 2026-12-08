@@ -44,6 +44,10 @@ version="$core-nightly.$(date -u +%Y%m%d).$((10000 + 10#$(date -u +%H%M)))"
 cache="$HOME/Library/Caches/t3code-fork-release"
 work="$cache/src-$sha"
 out="$cache/out-$sha"
+# Published outputs live on GitHub, and a run killed before its EXIT trap leaves its src-* behind.
+mkdir -p "$cache"
+find "$cache" -mindepth 1 -maxdepth 1 \( -name 'src-*' -o -name 'out-*' \) ! -name "src-$sha" ! -name "out-$sha" -exec rm -rf {} +
+git -C "$root" worktree prune
 if [[ ! -d "$work" ]]; then
   git -C "$root" worktree add -q --detach "$work" "$sha"
 fi
