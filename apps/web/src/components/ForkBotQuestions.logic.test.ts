@@ -7,6 +7,7 @@ import {
   forkBotAskQuestion,
   forkBotItemAnswer,
   forkBotItemKey,
+  holdForkBotCardOrder,
   pickerNamesItem,
   recommendedFirst,
 } from "./ForkBotQuestions.logic";
@@ -110,6 +111,38 @@ describe("buildForkBotCards", () => {
     const followUp = { ...answered, item: { ...answered.item, question: "And the date?" } };
     expect(shape(buildForkBotCards([], [followUp], { ...noSession, answeredItems }))).toEqual([
       ["item:ADS-4"],
+    ]);
+  });
+});
+
+describe("holdForkBotCardOrder", () => {
+  const card = (threadId: string, id: string) => ({
+    environmentId: "env",
+    botId: threadId,
+    threadId,
+    id,
+  });
+  const hold = (shown: readonly string[], cards: ReturnType<typeof card>[]) =>
+    holdForkBotCardOrder(shown, cards, (entry) => entry.id);
+  const ids = (groups: ReturnType<typeof card>[][]) =>
+    groups.map((group) => group.map((entry) => entry.id));
+
+  it("keeps shown cards in place, drops gone ones, and adds new ones at the bottom", () => {
+    const first = hold([], [card("a", "a1"), card("a", "a2"), card("b", "b1")]);
+    expect(ids(first.groups)).toEqual([["a1", "a2"], ["b1"]]);
+
+    // A due card for c and a new card for a would sort to the top; they go below instead.
+    const next = hold(first.order, [
+      card("c", "c1"),
+      card("a", "a3"),
+      card("a", "a1"),
+      card("b", "b1"),
+    ]);
+    expect(ids(next.groups)).toEqual([["a1"], ["b1"], ["c1"], ["a3"]]);
+    expect(hold(next.order, [card("b", "b1"), card("a", "a3"), card("a", "a4")]).order).toEqual([
+      "b1",
+      "a3",
+      "a4",
     ]);
   });
 });

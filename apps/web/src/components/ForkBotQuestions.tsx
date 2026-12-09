@@ -48,6 +48,7 @@ import {
   forkBotItemAnswer,
   forkBotItemKey,
   forkBotRequestKey,
+  holdForkBotCardOrder,
   markForkBotItemSending,
   markForkBotQuestionAnswered,
   recommendedFirst,
@@ -86,12 +87,22 @@ export function ForkBotQuestionsPage() {
   const gt = useGT();
   const { pending, questions, items, sidebarOrder } = useForkBotQuestions();
   const { answeredBots, answeredRequests, answeredItems } = useForkBotQuestionsSession();
-  const { groups, olderAsks } = buildForkBotCards(
+  const built = buildForkBotCards(
     questions.filter((question) => !answeredRequests.has(forkBotRequestKey(question))),
     items,
     { sidebarOrder, answeredBots, answeredItems },
   );
-  const cardCount = groups.reduce((sum, cards) => sum + cards.length, 0);
+  const [shown, setShown] = useState<readonly string[]>([]);
+  const { order, groups } = holdForkBotCardOrder(
+    pending ? [] : shown,
+    built.groups.flat(),
+    cardKey,
+  );
+  if (!pending && (order.length !== shown.length || order.some((k, i) => k !== shown[i]))) {
+    setShown(order);
+  }
+  const { olderAsks } = built;
+  const cardCount = order.length;
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -113,7 +124,7 @@ export function ForkBotQuestionsPage() {
             ) : (
               groups.map((cards) => (
                 <section
-                  key={`${cards[0]!.environmentId}\n${cards[0]!.threadId}`}
+                  key={cardKey(cards[0]!)}
                   data-testid="fork-bot-question-group"
                   className="flex flex-col gap-3"
                 >
