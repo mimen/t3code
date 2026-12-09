@@ -136,6 +136,37 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
   };
 }
 
+/**
+ * The cards in the order the page already shows them, with cards that arrived since added at the
+ * bottom, so nothing moves under the user while bots keep asking. `shown` is the previous order's
+ * keys; cards that left drop out of it. Each run of cards from one bot thread is a group, so a bot
+ * that asks again after other bots gets a second group at the bottom.
+ */
+export function holdForkBotCardOrder<C extends CardSource>(
+  shown: readonly string[],
+  cards: readonly C[],
+  cardKey: (card: C) => string,
+) {
+  const byKey = new Map(cards.map((card) => [cardKey(card), card]));
+  const kept = shown.filter((cardKey) => byKey.has(cardKey));
+  const keptSet = new Set(kept);
+  const order = [...kept, ...[...byKey.keys()].filter((cardKey) => !keptSet.has(cardKey))];
+  const groups: C[][] = [];
+  for (const cardKey of order) {
+    const card = byKey.get(cardKey)!;
+    const last = groups.at(-1);
+    if (
+      last &&
+      key(last[0]!.environmentId, last[0]!.threadId) === key(card.environmentId, card.threadId)
+    ) {
+      last.push(card);
+    } else {
+      groups.push([card]);
+    }
+  }
+  return { order, groups };
+}
+
 /** An option the bot marked as its pick, which the card lists first. */
 export function recommendedFirst<T extends { readonly label: string }>(options: readonly T[]) {
   const recommended = (option: T) => /\(recommended\)/i.test(option.label);
