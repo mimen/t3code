@@ -137,10 +137,9 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
 }
 
 /**
- * The cards in the order the page already shows them, with cards that arrived since added at the
- * bottom, so nothing moves under the user while bots keep asking. `shown` is the previous order's
- * keys; cards that left drop out of it. Each run of cards from one bot thread is a group, so a bot
- * that asks again after other bots gets a second group at the bottom.
+ * Cards in the order the page already shows them, new ones at the bottom, so nothing moves under
+ * the user. `order` keeps keys of cards that left, so a card handed back after a failed send
+ * returns to its place. Each run of one bot thread's cards is a group.
  */
 export function holdForkBotCardOrder<C extends CardSource>(
   shown: readonly string[],
@@ -148,12 +147,12 @@ export function holdForkBotCardOrder<C extends CardSource>(
   cardKey: (card: C) => string,
 ) {
   const byKey = new Map(cards.map((card) => [cardKey(card), card]));
-  const kept = shown.filter((cardKey) => byKey.has(cardKey));
-  const keptSet = new Set(kept);
-  const order = [...kept, ...[...byKey.keys()].filter((cardKey) => !keptSet.has(cardKey))];
+  const shownSet = new Set(shown);
+  const order = [...shown, ...[...byKey.keys()].filter((cardKey) => !shownSet.has(cardKey))];
   const groups: C[][] = [];
   for (const cardKey of order) {
-    const card = byKey.get(cardKey)!;
+    const card = byKey.get(cardKey);
+    if (card === undefined) continue;
     const last = groups.at(-1);
     if (
       last &&
@@ -228,55 +227,86 @@ interface AnsweredBot {
   readonly header: string;
 }
 
-/** What this tab answered in the view, so a bot's next picker reads as a follow-up and the old card leaves at once. */
+/**
+ * What this tab answered in the view. A card leaves the moment it is submitted and comes back with
+ * the error only if the answer fails to send; a bot's next picker reads as a follow-up.
+ */
 export const useForkBotQuestionsSession = create<{
   readonly answeredBots: ReadonlyMap<string, AnsweredBot>;
   readonly answeredRequests: ReadonlySet<string>;
   readonly answeredItems: ReadonlySet<string>;
-  /** Logged asks answered and waiting in a batch to go out. */
+  /** Logged asks answered and waiting in a batch to go out, already off the page. */
   readonly sendingItems: ReadonlySet<string>;
-  readonly itemErrors: ReadonlyMap<string, string>;
+  /** Send failures, by request or item key. */
+  readonly errors: ReadonlyMap<string, string>;
 }>(() => ({
   answeredBots: new Map(),
   answeredRequests: new Set(),
   answeredItems: new Set(),
   sendingItems: new Set(),
-  itemErrors: new Map(),
+  errors: new Map(),
 }));
 
-export function markForkBotQuestionAnswered(question: {
+const withoutKey = <T>(collection: ReadonlyMap<string, T>, itemKey: string) => {
+  const next = new Map(collection);
+  next.delete(itemKey);
+  return next;
+};
+const withoutMember = (collection: ReadonlySet<string>, itemKey: string) => {
+  const next = new Set(collection);
+  next.delete(itemKey);
+  return next;
+};
+
+interface PickerAnswer {
   readonly environmentId: string;
   readonly botId: string;
   readonly requestId: string;
   readonly questions: ReadonlyArray<{ readonly header: string }>;
-}) {
+}
+
+/** Takes the picker off the page as the answer leaves. */
+export function markForkBotQuestionAnswered(question: PickerAnswer) {
+  const requestKey = forkBotRequestKey(question);
   useForkBotQuestionsSession.setState((state) => ({
-    answeredBots: new Map(state.answeredBots).set(key(question.environmentId, question.botId), {
-      header: question.questions[0]?.header ?? "",
-    }),
-    answeredRequests: new Set(state.answeredRequests).add(
-      key(question.environmentId, question.requestId),
-    ),
+    answeredRequests: new Set(state.answeredRequests).add(requestKey),
+    errors: withoutKey(state.errors, requestKey),
   }));
+}
+
+/** The answer landed, so the bot's next picker reads as a follow-up; or it failed and the card returns. */
+export function settleForkBotQuestion(question: PickerAnswer, error: string | null) {
+  const requestKey = forkBotRequestKey(question);
+  useForkBotQuestionsSession.setState((state) =>
+    error === null
+      ? {
+          answeredBots: new Map(state.answeredBots).set(
+            key(question.environmentId, question.botId),
+            { header: question.questions[0]?.header ?? "" },
+          ),
+        }
+      : {
+          answeredRequests: withoutMember(state.answeredRequests, requestKey),
+          errors: new Map(state.errors).set(requestKey, error),
+        },
+  );
 }
 
 export function markForkBotItemSending(entry: ForkBotLoggedItem) {
   const itemKey = forkBotItemKey(entry);
-  useForkBotQuestionsSession.setState((state) => {
-    const itemErrors = new Map(state.itemErrors);
-    itemErrors.delete(itemKey);
-    return { sendingItems: new Set(state.sendingItems).add(itemKey), itemErrors };
-  });
+  useForkBotQuestionsSession.setState((state) => ({
+    sendingItems: new Set(state.sendingItems).add(itemKey),
+    errors: withoutKey(state.errors, itemKey),
+  }));
 }
 
 /** The batch carrying this answer went out, or failed and hands the card back with the error. */
 export function settleForkBotItem(entry: ForkBotLoggedItem, error: string | null) {
   const itemKey = forkBotItemKey(entry);
   useForkBotQuestionsSession.setState((state) => {
-    const sendingItems = new Set(state.sendingItems);
-    sendingItems.delete(itemKey);
+    const sendingItems = withoutMember(state.sendingItems, itemKey);
     if (error !== null) {
-      return { sendingItems, itemErrors: new Map(state.itemErrors).set(itemKey, error) };
+      return { sendingItems, errors: new Map(state.errors).set(itemKey, error) };
     }
     return {
       sendingItems,
