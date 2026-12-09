@@ -10,7 +10,7 @@ const row = (key: string, section: SidebarSection): SidebarListItem => ({
   section,
 });
 const names = (items: readonly SidebarListItem[]) =>
-  items.map((item) => (item.kind === "thread" ? item.key : item.marker));
+  items.map((item) => (item.kind === "marker" ? item.marker : item.key));
 
 describe("projectSnoozeShelves", () => {
   it("drops the Later header when its only thread is dragged out", () => {
