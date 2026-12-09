@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vite-plus/test";
+import type { ForkBotItem } from "@t3tools/contracts";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { buildForkBotCards, pickerNamesItem, recommendedFirst } from "./ForkBotQuestions.logic";
+import {
+  buildForkBotCards,
+  createForkBotAnswerBatcher,
+  forkBotAskQuestion,
+  forkBotItemAnswer,
+  forkBotItemKey,
+  pickerNamesItem,
+  recommendedFirst,
+} from "./ForkBotQuestions.logic";
 
 const picker = (botId: string, threadId: string, createdAt: string, question = "Which one?") => ({
   environmentId: "env",
@@ -10,28 +19,42 @@ const picker = (botId: string, threadId: string, createdAt: string, question = "
   questions: [{ header: "Pick", question }],
 });
 
+const ask = {
+  question: "Which one?",
+  context: "Because.",
+  options: [
+    { label: "A (Recommended)", description: "The safe one." },
+    { label: "B", description: "The fast one." },
+  ],
+};
+
 const item = (
   botId: string,
   threadId: string,
   id: string,
-  extra: { kind?: "decide" | "do"; due?: string } = {},
-) => ({
-  environmentId: "env",
-  botId,
-  threadId,
-  item: { id, kind: extra.kind ?? "decide", summary: `${id} summary`, due: extra.due },
-});
+  extra: { kind?: "decide" | "do"; due?: string; legacy?: boolean } = {},
+) => {
+  const kind = extra.kind ?? "decide";
+  const entry: ForkBotItem = {
+    id,
+    kind,
+    summary: `${id} summary`,
+    ...(extra.due === undefined ? {} : { due: extra.due }),
+    ...(kind === "decide" && !extra.legacy ? ask : {}),
+  };
+  return { environmentId: "env", botId, threadId, item: entry };
+};
 
-const order = (cards: ReturnType<typeof buildForkBotCards>) =>
-  cards.map((card) =>
-    card.kind === "picker"
-      ? `picker:${card.botId}`
-      : `item:${(card as { item: { id: string } }).item.id}`,
+const noSession = { sidebarOrder: [], answeredBots: new Map(), answeredItems: new Set<string>() };
+
+const shape = (result: ReturnType<typeof buildForkBotCards>) =>
+  result.groups.map((cards) =>
+    cards.map((card) => (card.kind === "picker" ? `picker:${card.botId}` : `item:${card.item.id}`)),
   );
 
 describe("buildForkBotCards", () => {
-  it("orders each card by its own due date, then follow-ups, then sidebar order", () => {
-    const cards = buildForkBotCards(
+  it("groups cards by bot, placing each group where its first card sorts by due date", () => {
+    const result = buildForkBotCards(
       [
         picker("quiet", "t-quiet", "2026-12-05T01:00:00Z"),
         picker("ads", "t-ads", "2026-12-05T02:00:00Z", "ADS-3: ship the new creative?"),
@@ -41,10 +64,9 @@ describe("buildForkBotCards", () => {
       [
         // Names the ads picker, so its due date ranks that card and it gets no card of its own.
         item("ads", "t-ads", "ADS-3", { due: "2026-12-10T12:00:00Z" }),
-        // A due item of the quiet bot does not lift the quiet bot's undated picker.
+        // The quiet bot's dated ask leads, and pulls its undated picker up into its group.
         item("quiet", "t-quiet", "Q-1", { due: "2026-12-09T12:00:00Z" }),
         item("first", "t-first", "F-2"),
-        item("first", "t-first", "F-3", { kind: "do", due: "2026-12-01T12:00:00Z" }),
       ],
       {
         sidebarOrder: ["env\nt-first", "env\nt-follow", "env\nt-quiet", "env\nt-ads"],
@@ -52,28 +74,82 @@ describe("buildForkBotCards", () => {
         answeredItems: new Set(),
       },
     );
-    expect(order(cards)).toEqual([
-      "item:Q-1",
-      "picker:ads",
-      "picker:follow",
-      "item:F-2",
-      "picker:first",
-      "picker:quiet",
+    expect(shape(result)).toEqual([
+      ["item:Q-1", "picker:quiet"],
+      ["picker:ads"],
+      ["picker:follow"],
+      ["item:F-2", "picker:first"],
     ]);
   });
 
-  it("drops an answered item and matches ids whole", () => {
-    const cards = buildForkBotCards(
-      [picker("ads", "t-ads", "2026-12-05T02:00:00Z", "ADS-30 budget?")],
-      [item("ads", "t-ads", "ADS-3"), item("ads", "t-ads", "ADS-4")],
-      {
-        sidebarOrder: [],
-        answeredBots: new Map(),
-        answeredItems: new Set(["env\nt-ads\nADS-4"]),
-      },
+  it("asks only decides that carry a question, counts older ones, and leaves do items out", () => {
+    const result = buildForkBotCards(
+      [],
+      [
+        item("ads", "t-ads", "ADS-1"),
+        item("ads", "t-ads", "ADS-2", { legacy: true }),
+        item("ads", "t-ads", "ADS-3", { kind: "do", due: "2026-12-01T12:00:00Z" }),
+      ],
+      noSession,
     );
-    expect(order(cards)).toEqual(["item:ADS-3", "picker:ads"]);
+    expect(shape(result)).toEqual([["item:ADS-1"]]);
+    expect(result.olderAsks.map((entry) => entry.item.id)).toEqual(["ADS-2"]);
+  });
+
+  it("drops an answered ask until its bot asks something new under the same id", () => {
+    const answered = item("ads", "t-ads", "ADS-4");
+    const answeredItems = new Set([forkBotItemKey(answered)]);
+    const asked = buildForkBotCards(
+      [picker("ads", "t-ads", "2026-12-05T02:00:00Z", "ADS-30 budget?")],
+      [item("ads", "t-ads", "ADS-3"), answered],
+      { ...noSession, answeredItems },
+    );
+    expect(shape(asked)).toEqual([["item:ADS-3", "picker:ads"]]);
     expect(pickerNamesItem(picker("a", "t", "", "Decide ADS-3."), "ADS-3")).toBe(true);
+
+    const followUp = { ...answered, item: { ...answered.item, question: "And the date?" } };
+    expect(shape(buildForkBotCards([], [followUp], { ...noSession, answeredItems }))).toEqual([
+      ["item:ADS-4"],
+    ]);
+  });
+});
+
+describe("answering a logged ask", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("asks the item's question under its id and answers with the id and the pick", () => {
+    const entry = item("ads", "t-ads", "ADS-1").item;
+    if (entry.kind !== "decide" || entry.question === undefined) throw new Error("not an ask");
+    const question = forkBotAskQuestion({ ...entry, ...ask, kind: "decide" });
+    expect(question).toMatchObject({ id: "ADS-1", header: "ADS-1", allowCustomAnswer: true });
+    expect(forkBotItemAnswer("ADS-1", "A (Recommended)")).toBe("ADS-1: A (Recommended)");
+    expect(forkBotItemAnswer("ADS-1", ["A", "B"])).toBe("ADS-1: A, B");
+    expect(forkBotItemAnswer("ADS-1", "  in my words ")).toBe("ADS-1: in my words");
+  });
+
+  it("sends answers to one bot inside the window as one message, and each bot its own", async () => {
+    vi.useFakeTimers();
+    const queue = createForkBotAnswerBatcher(1_000);
+    const sent: string[] = [];
+    const settled: Array<string | null> = [];
+    const send = (text: string) => {
+      sent.push(text);
+      return Promise.resolve(text.includes("FAIL") ? "offline" : null);
+    };
+    const answer = (text: string) => ({
+      text,
+      settle: (error: string | null) => settled.push(error),
+    });
+    queue("env\nt-ads", answer("ADS-1: A"), send);
+    await vi.advanceTimersByTimeAsync(900);
+    queue("env\nt-ads", answer("ADS-2: B"), send);
+    queue("env\nt-cfo", answer("CFO-1: FAIL"), send);
+    expect(sent).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(sent).toEqual(["ADS-1: A\nADS-2: B", "CFO-1: FAIL"]);
+    expect(settled).toEqual([null, null, "offline"]);
   });
 });
 

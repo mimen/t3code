@@ -160,7 +160,18 @@ it.effect("t3_bot_status reports the queue as items, with [] when nothing is ope
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   return Effect.gen(function* () {
     const items = [
-      { id: "ARC-1", kind: "decide", summary: "Approve the queue view", due: "2026-12-05" },
+      {
+        id: "ARC-1",
+        kind: "decide",
+        summary: "Approve the queue view",
+        due: "2026-12-05",
+        question: "Ship the queue view as built?",
+        context: "It lists every open item with its bot and due date.",
+        options: [
+          { label: "Ship it (Recommended)", description: "It covers every item." },
+          { label: "Hold", description: "Wait for the mobile view." },
+        ],
+      },
       { id: "ARC-2", kind: "do", summary: "Reply to the venue" },
     ];
     const reported = yield* reportStatus({ items, status: "Two for you" });
@@ -174,7 +185,7 @@ it.effect("t3_bot_status reports the queue as items, with [] when nothing is ope
 });
 
 it.effect(
-  "t3_bot_status needs items, refuses bare counts and long summaries, and needs a bot",
+  "t3_bot_status needs items, refuses bare counts, long summaries and decides with no question",
   () => {
     const dispatched: Array<OrchestrationV2ServerCommand> = [];
     return Effect.gen(function* () {
@@ -187,6 +198,13 @@ it.effect(
         reportStatus({ items: [{ id: "X", kind: "do", summary: "x".repeat(121) }], status: "" }),
       );
       expect(tooLong).toBeInstanceOf(McpSchema.InvalidParams);
+      const bareDecide = yield* Effect.flip(
+        reportStatus({
+          items: [{ id: "X", kind: "decide", summary: "Go through the interview thread" }],
+          status: "",
+        }),
+      );
+      expect(String(bareDecide.message)).toContain("A `decide` needs");
       expect(dispatched).toEqual([]);
     }).pipe(Effect.provide(withServer(dispatched, "needs-you")));
   },

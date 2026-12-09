@@ -1,9 +1,14 @@
 import * as DateTime from "effect/DateTime";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   type ForkBotItem,
+  ForkBotItems,
+  ForkBotReportedItems,
   forkBotItemDueMs,
+  isForkBotAskItem,
   forkBotReport,
   forkBotShellReport,
 } from "./forkBots.ts";
@@ -65,5 +70,42 @@ describe("forkBotReport", () => {
     if (localEnd !== utcEnd) {
       expect(forkBotItemDueMs("2026-12-05")).not.toBe(utcEnd);
     }
+  });
+});
+
+const decodeReported = Schema.decodeUnknownResult(ForkBotReportedItems);
+const decodeStored = Schema.decodeUnknownSync(ForkBotItems);
+
+describe("decide items", () => {
+  const ask = {
+    id: "ADS-3",
+    kind: "decide",
+    summary: "Raise the UW27 ad budget?",
+    question: "Raise the UW27 ad budget to $400 for the last week?",
+    context: "Sales are **20% behind** last year with 9 days left.",
+    options: [
+      { label: "Raise to $400 (Recommended)", description: "Matches last year's final push." },
+      { label: "Keep $250", description: "Holds spend; risks a soft last week." },
+    ],
+  };
+
+  it("takes a decide only with its question, context and options, and a do without them", () => {
+    expect(
+      Result.isSuccess(decodeReported([ask, { id: "DO-1", kind: "do", summary: "Call Sam" }])),
+    ).toBe(true);
+    const bare = decodeReported([{ id: "ADS-4", kind: "decide", summary: "Lock the lineup" }]);
+    expect(Result.isFailure(bare) && String(bare.failure)).toContain("A `decide` needs");
+    expect(Result.isFailure(decodeReported([{ ...ask, options: ask.options.slice(0, 1) }]))).toBe(
+      true,
+    );
+  });
+
+  it("still reads decides logged before they carried a question, and tells them apart", () => {
+    const stored = decodeStored([
+      ask,
+      { id: "OLD-1", kind: "decide", summary: "Go through the interview thread" },
+      { id: "DO-1", kind: "do", summary: "Call Sam" },
+    ]);
+    expect(stored.filter(isForkBotAskItem).map((entry) => entry.id)).toEqual(["ADS-3"]);
   });
 });
