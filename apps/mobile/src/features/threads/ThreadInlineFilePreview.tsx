@@ -21,6 +21,7 @@ import {
   releaseAudioSession,
 } from "../../lib/audioSession";
 import { usePlaybackAudioPlayer } from "../voice-input/usePlaybackAudioPlayer";
+import { ForkAudioSeek } from "./ForkAudioSeek";
 
 type PreviewProps = {
   readonly source: FilePreviewSource;
@@ -239,6 +240,12 @@ function InlineAudio(
                 ? gt`Loading…`
                 : `${timestamp(status.currentTime)} / ${status.isLoaded ? timestamp(status.duration) : "--:--"}`}
           </Text>
+          {/* fork: audio-seek */}
+          <ForkAudioSeek
+            duration={status.isLoaded ? status.duration : 0}
+            currentTime={status.currentTime}
+            onSeek={(seconds) => void player.seekTo(seconds).catch(() => {})}
+          />
         </View>
       </View>
     </>

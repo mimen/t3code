@@ -32,6 +32,7 @@ import {
   resolveWorkspaceRelativeFilePath,
 } from "../files/filePath";
 import { useLiveThreadLinkLabels } from "../../state/entities";
+import { forkQuestionAudioProps } from "./forkQuestionAudio";
 import {
   isPendingUserInputOptionSelected,
   type PendingUserInputDraftAnswer,
@@ -117,6 +118,8 @@ function QuestionText(props: {
       }
       onLinkPress={openLink}
       preserveSoftBreaks={props.preserveSoftBreaks}
+      // fork: picker-audio
+      {...forkQuestionAudioProps(markdown, props, openLink)}
     />
   );
 }
