@@ -53,6 +53,7 @@ import {
   markForkBotQuestionAnswered,
   recommendedFirst,
   settleForkBotItem,
+  settleForkBotQuestion,
   useForkBotQuestionsSession,
 } from "./ForkBotQuestions.logic";
 import { ForkBotIcon } from "./Sidebar.forkBots";
@@ -86,11 +87,12 @@ const cardKey = (card: Card) =>
 export function ForkBotQuestionsPage() {
   const gt = useGT();
   const { pending, questions, items, sidebarOrder } = useForkBotQuestions();
-  const { answeredBots, answeredRequests, answeredItems } = useForkBotQuestionsSession();
+  const { answeredBots, answeredRequests, answeredItems, sendingItems } =
+    useForkBotQuestionsSession();
   const built = buildForkBotCards(
     questions.filter((question) => !answeredRequests.has(forkBotRequestKey(question))),
     items,
-    { sidebarOrder, answeredBots, answeredItems },
+    { sidebarOrder, answeredBots, answeredItems: new Set([...answeredItems, ...sendingItems]) },
   );
   const [shown, setShown] = useState<readonly string[]>([]);
   const { order, groups } = holdForkBotCardOrder(
@@ -102,7 +104,7 @@ export function ForkBotQuestionsPage() {
     setShown(order);
   }
   const { olderAsks } = built;
-  const cardCount = order.length;
+  const cardCount = groups.reduce((sum, cards) => sum + cards.length, 0);
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
@@ -189,15 +191,7 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
     reportFailure: false,
   });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const sending = useForkBotQuestionsSession(
-    (state) => card.kind === "item" && state.sendingItems.has(forkBotItemKey(card)),
-  );
-  const itemError = useForkBotQuestionsSession((state) =>
-    card.kind === "item" ? (state.itemErrors.get(forkBotItemKey(card)) ?? null) : null,
-  );
-  const [submitting, setSubmitting] = useState(false);
-  const [pickerError, setPickerError] = useState<string | null>(null);
-  const busy = submitting || sending;
+  const error = useForkBotQuestionsSession((state) => state.errors.get(cardKey(card)) ?? null);
   // An empty multi-select would send the bot a bare id, so a logged ask needs a pick or words.
   const ready =
     answers !== null && (card.kind === "picker" || (answers[card.item.id]?.length ?? 0) > 0);
@@ -216,15 +210,15 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
 
   const submitPicker = async (picker: Extract<Card, { readonly kind: "picker" }>) => {
     if (answers === null) return;
-    setSubmitting(true);
-    setPickerError(null);
+    markForkBotQuestionAnswered(picker);
     const result = await respond({
       environmentId: picker.environmentId,
       input: { threadId: picker.threadId, requestId: picker.requestId, answers },
     });
-    setSubmitting(false);
-    if (result._tag === "Success") markForkBotQuestionAnswered(picker);
-    else if (!isAtomCommandInterrupted(result)) setPickerError(failureMessage(result));
+    settleForkBotQuestion(
+      picker,
+      result._tag === "Success" || isAtomCommandInterrupted(result) ? null : failureMessage(result),
+    );
   };
 
   const submitItem = (item: ItemCard) => {
@@ -254,7 +248,6 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
     );
   };
 
-  const error = card.kind === "picker" ? pickerError : itemError;
   return (
     <article
       data-testid="fork-bot-question-card"
@@ -308,7 +301,7 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
           key={question.id}
           question={question}
           draft={drafts[question.id]}
-          disabled={!answerable || busy}
+          disabled={!answerable}
           threadRef={threadRef}
           onChange={(next) => setDraft(question.id, next)}
         />
@@ -324,14 +317,13 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
         ) : null}
         <Button
           size="sm"
-          disabled={!answerable || !ready || busy}
+          disabled={!answerable || !ready}
           onClick={() => {
             if (card.kind === "picker") void submitPicker(card);
             else submitItem(card);
           }}
         >
-          {busy ? <Spinner size="xs" /> : null}
-          {sending ? gt`Sending…` : questions.length > 1 ? gt`Submit answers` : gt`Submit answer`}
+          {questions.length > 1 ? gt`Submit answers` : gt`Submit answer`}
         </Button>
       </footer>
     </article>

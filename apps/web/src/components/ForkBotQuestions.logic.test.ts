@@ -8,8 +8,11 @@ import {
   forkBotItemAnswer,
   forkBotItemKey,
   holdForkBotCardOrder,
+  markForkBotQuestionAnswered,
   pickerNamesItem,
   recommendedFirst,
+  settleForkBotQuestion,
+  useForkBotQuestionsSession,
 } from "./ForkBotQuestions.logic";
 
 const picker = (botId: string, threadId: string, createdAt: string, question = "Which one?") => ({
@@ -127,7 +130,7 @@ describe("holdForkBotCardOrder", () => {
   const ids = (groups: ReturnType<typeof card>[][]) =>
     groups.map((group) => group.map((entry) => entry.id));
 
-  it("keeps shown cards in place, drops gone ones, and adds new ones at the bottom", () => {
+  it("keeps shown cards in place, returns a card to its place, and adds new ones at the bottom", () => {
     const first = hold([], [card("a", "a1"), card("a", "a2"), card("b", "b1")]);
     expect(ids(first.groups)).toEqual([["a1", "a2"], ["b1"]]);
 
@@ -139,11 +142,28 @@ describe("holdForkBotCardOrder", () => {
       card("b", "b1"),
     ]);
     expect(ids(next.groups)).toEqual([["a1"], ["b1"], ["c1"], ["a3"]]);
-    expect(hold(next.order, [card("b", "b1"), card("a", "a3"), card("a", "a4")]).order).toEqual([
-      "b1",
-      "a3",
-      "a4",
-    ]);
+    // a1 left on submit; when its send fails it comes back above b1, not at the bottom.
+    const answered = hold(next.order, [card("b", "b1"), card("c", "c1"), card("a", "a3")]);
+    expect(ids(answered.groups)).toEqual([["b1"], ["c1"], ["a3"]]);
+    const failed = hold(answered.order, [card("a", "a1"), card("b", "b1"), card("c", "c1")]);
+    expect(ids(failed.groups)).toEqual([["a1"], ["b1"], ["c1"]]);
+  });
+});
+
+describe("answering a picker", () => {
+  const question = { environmentId: "env", botId: "bot", requestId: "r1", questions: [] };
+  afterEach(() => {
+    useForkBotQuestionsSession.setState(useForkBotQuestionsSession.getInitialState());
+  });
+
+  it("hides the card at once and hands it back with the error when the answer fails", () => {
+    markForkBotQuestionAnswered(question);
+    expect(useForkBotQuestionsSession.getState().answeredRequests.has("env\nr1")).toBe(true);
+    settleForkBotQuestion(question, "Offline");
+    const state = useForkBotQuestionsSession.getState();
+    expect(state.answeredRequests.has("env\nr1")).toBe(false);
+    expect(state.errors.get("env\nr1")).toBe("Offline");
+    expect(state.answeredBots.size).toBe(0);
   });
 });
 
