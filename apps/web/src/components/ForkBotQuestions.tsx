@@ -366,7 +366,7 @@ function OlderAsk(props: {
   );
 }
 
-function QuestionBlock(props: {
+export function QuestionBlock(props: {
   readonly question: OrchestrationV2UserInputQuestion;
   readonly draft: PendingUserInputDraftAnswer | undefined;
   readonly disabled: boolean;
@@ -391,35 +391,46 @@ function QuestionBlock(props: {
         {recommendedFirst(question.options).map((option) => {
           const value = option.value ?? option.label;
           const selected = isPendingUserInputOptionSelected(question, draft, value);
+          // The preview sits outside the button: a click on its links or audio must not pick the option.
           return (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={selected}
-              onClick={() =>
-                props.onChange(togglePendingUserInputOptionSelection(question, draft, value))
-              }
-              className={cn(
-                "flex w-full items-start gap-2.5 rounded-md px-1.5 py-2 text-start outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50",
-                selected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
-              )}
-            >
-              <span className="pointer-events-none flex h-5 shrink-0 items-center">
-                {question.multiSelect ? (
-                  <CheckboxMark checked={selected} variant="contrast" />
-                ) : (
-                  <OptionRadio checked={selected} />
+            <div key={value}>
+              <button
+                type="button"
+                aria-pressed={selected}
+                onClick={() =>
+                  props.onChange(togglePendingUserInputOptionSelection(question, draft, value))
+                }
+                className={cn(
+                  "flex w-full items-start gap-2.5 rounded-md px-1.5 py-2 text-start outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50",
+                  selected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
                 )}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-sm font-medium wrap-anywhere">{option.label}</span>
-                {option.description !== option.label ? (
-                  <span className="text-2xs text-secondary-label wrap-anywhere">
-                    {option.description}
-                  </span>
-                ) : null}
-              </span>
-            </button>
+              >
+                <span className="pointer-events-none flex h-5 shrink-0 items-center">
+                  {question.multiSelect ? (
+                    <CheckboxMark checked={selected} variant="contrast" />
+                  ) : (
+                    <OptionRadio checked={selected} />
+                  )}
+                </span>
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm font-medium wrap-anywhere">{option.label}</span>
+                  {option.description !== option.label ? (
+                    <span className="text-2xs text-secondary-label wrap-anywhere">
+                      {option.description}
+                    </span>
+                  ) : null}
+                </span>
+              </button>
+              {option.preview ? (
+                <ChatMarkdown
+                  text={option.preview}
+                  cwd={undefined}
+                  threadRef={props.threadRef}
+                  lineBreaks
+                  className="ps-8.5 pe-1.5 pb-1.5 text-xs text-foreground/70 wrap-anywhere"
+                />
+              ) : null}
+            </div>
           );
         })}
       </div>
