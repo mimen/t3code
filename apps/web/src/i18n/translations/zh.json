@@ -6407,7 +6407,6 @@
   "c83990a7b1a515bd": "Follow-up to your answer",
   "5933fca88a9e6e44": "上下文",
   "dc35383467dc7e2d": "This question can no longer be answered here. Open the thread.",
-  "d709f5b9ca38b7d9": "正在发送…",
   "3e6dabf84db3ba18": "提交答案",
   "2e34de0062311a6e": "提交答案",
   "f359c7613761e0da": "1 older ask needs its bot to reframe it",
@@ -7231,7 +7230,6 @@
   "22c84e17cb95ce60": "Answer every bot's questions",
   "9650172f1e4995ca": ["Start /here with ", ["count"], " bots?"],
   "03371ba3433d3381": "Each bot starts a live session in its own thread.",
-  "ab72558e49175c8c": "Replied",
   "f2c2d92538d121a6": "失败",
   "834125b5ab2a8c26": [
     [
@@ -10378,6 +10376,7 @@
   "f10b3c4292c41962": "立即唤醒",
   "ed41217140d59b44": "重置后再处理",
   "114274f13a0c0d40": "此上下文已不可用。",
+  "d709f5b9ca38b7d9": "正在发送…",
   "2209c5cc5fccb393": ["视频附件，", ["label"], "，", ["size"]],
   "a9a8ae7460482f89": ["文件附件，", ["label"], "，", ["size"]],
   "1856db128592c098": ["浏览器元素，", ["label"]],

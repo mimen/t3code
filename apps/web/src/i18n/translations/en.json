@@ -6907,7 +6907,6 @@
   "c83990a7b1a515bd": "Follow-up to your answer",
   "5933fca88a9e6e44": "Context",
   "dc35383467dc7e2d": "This question can no longer be answered here. Open the thread.",
-  "d709f5b9ca38b7d9": "Sending…",
   "3e6dabf84db3ba18": "Submit answers",
   "2e34de0062311a6e": "Submit answer",
   "f359c7613761e0da": "1 older ask needs its bot to reframe it",
@@ -7755,7 +7754,6 @@
   "22c84e17cb95ce60": "Answer every bot's questions",
   "9650172f1e4995ca": ["Start /here with ", ["count"], " bots?"],
   "03371ba3433d3381": "Each bot starts a live session in its own thread.",
-  "ab72558e49175c8c": "Replied",
   "f2c2d92538d121a6": "Failed",
   "834125b5ab2a8c26": [
     [
@@ -11084,6 +11082,7 @@
   "f10b3c4292c41962": "Wake now",
   "ed41217140d59b44": "Snooze until reset",
   "114274f13a0c0d40": "This context is no longer available.",
+  "d709f5b9ca38b7d9": "Sending…",
   "2209c5cc5fccb393": ["Video attachment, ", ["label"], ", ", ["size"]],
   "a9a8ae7460482f89": ["File attachment, ", ["label"], ", ", ["size"]],
   "1856db128592c098": ["Browser element, ", ["label"]],
