@@ -28,6 +28,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  isCommaDraftActivityGroup, // fork: comma-drafts
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
@@ -55,6 +56,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { promptSecrets } from "../../ui/uikit.ts";
 import { Switch } from "../settings/controls.tsx";
+import { CommaDraftCard } from "./CommaDraftCard.tsx"; // fork: comma-drafts
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
@@ -73,7 +75,8 @@ export const isAgentRequestActivityGroup = (entry: ActivityGroup) =>
   isSecretRequestActivityGroup(entry) ||
   isFeedbackRequestActivityGroup(entry) ||
   isHandoffRequestActivityGroup(entry) ||
-  isLinkRequestActivityGroup(entry);
+  isLinkRequestActivityGroup(entry) ||
+  isCommaDraftActivityGroup(entry); // fork: comma-drafts
 
 /** apps/mobile's SecretRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
 export function AgentRequestCard(props: {
@@ -90,6 +93,8 @@ export function AgentRequestCard(props: {
       <HandoffRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : projectedItem.item.type === "link_request" ? (
       <LinkRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
+    ) : projectedItem.item.type === "comma_draft" ? ( // fork: comma-drafts
+      <CommaDraftCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : null;
   return <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>{content}</View>;
 }

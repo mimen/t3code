@@ -16,6 +16,7 @@ import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { CommaDraftCard } from "./CommaDraftCard"; // fork: comma-drafts
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 import { subagentGroupTiming } from "./TimelineV2EventRow.logic";
 
@@ -58,6 +59,10 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         visibility={visibility}
       />
     );
+  }
+  if (item.type === "comma_draft") {
+    // fork: comma-drafts
+    return <CommaDraftCard environmentId={ctx.activeThreadEnvironmentId} item={item} />;
   }
   if (item.type === "link_request") {
     return (

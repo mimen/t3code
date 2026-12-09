@@ -182,10 +182,11 @@ describe("ForkBotInboxReactor", () => {
     }),
   );
 
-  it.effect("leaves a thread with no bot alone", () =>
+  // fork: comma-drafts. A sent Comma draft leaves its note in an ordinary thread's inbox.
+  it.effect("delivers to a thread with no bot too", () =>
     Effect.gen(function* () {
-      const { commands, sends } = yield* deliverTo({ ...botThread, botId: null });
-      assert.deepStrictEqual([commands, sends], [[], []]);
+      const { sends } = yield* deliverTo({ ...botThread, botId: null });
+      assert.deepStrictEqual(sends.length > 0, true);
     }),
   );
 });

@@ -202,6 +202,11 @@ import {
 import { KeybindingsConfigError } from "./keybindings.ts";
 import { ForkBotQueueResult, ForkBotsListResult } from "./forkBots.ts"; // fork: bots
 import { ForkBotQuestionsResult } from "./forkBotQuestions.ts"; // fork: bots
+import {
+  ForkCommaDraftActInput,
+  ForkCommaDraftActResult,
+  ForkCommaDraftError,
+} from "./forkCommaDrafts.ts"; // fork: comma-drafts
 import { OrchestrationSearchThreadsError } from "./threadSearch.ts";
 import {
   ProviderMcpSignInCompleteInput,
@@ -661,6 +666,7 @@ export const WS_METHODS = {
   forkBotsList: "fork.bots.list",
   forkBotQueue: "fork.bots.queue",
   forkBotQuestions: "fork.bots.questions",
+  forkCommaDraftAct: "fork.commaDrafts.act", // fork: comma-drafts
   serverCheckSecretSource: "server.checkSecretSource",
   serverSearchAcpRegistry: "server.searchAcpRegistry",
   serverPrepareAcpRegistryAgent: "server.prepareAcpRegistryAgent",
@@ -1193,6 +1199,13 @@ const WsForkBotQuestionsRpc = Rpc.make(WS_METHODS.forkBotQuestions, {
   payload: Schema.Struct({}),
   success: ForkBotQuestionsResult,
   error: EnvironmentAuthorizationError,
+});
+
+const WsForkCommaDraftActRpc = Rpc.make(WS_METHODS.forkCommaDraftAct, {
+  // fork: comma-drafts
+  payload: ForkCommaDraftActInput,
+  success: ForkCommaDraftActResult,
+  error: Schema.Union([ForkCommaDraftError, EnvironmentAuthorizationError]),
 });
 
 const WsServerCheckSecretSourceRpc = Rpc.make(WS_METHODS.serverCheckSecretSource, {
@@ -2781,6 +2794,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsForkBotsListRpc, // fork: bots
   WsForkBotQueueRpc, // fork: bots
   WsForkBotQuestionsRpc, // fork: bots
+  WsForkCommaDraftActRpc, // fork: comma-drafts
   WsServerCheckSecretSourceRpc,
   WsServerSearchAcpRegistryRpc,
   WsServerPrepareAcpRegistryAgentRpc,

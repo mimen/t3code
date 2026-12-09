@@ -80,6 +80,8 @@ import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import * as PreviewControlsHandlers from "./toolkits/previewControls/handlers.ts";
 import * as FeedbackHandlers from "./toolkits/feedback/handlers.ts";
 import { FeedbackToolkit } from "./toolkits/feedback/tools.ts";
+import * as CommaDraftHandlers from "./toolkits/forkCommaDrafts/handlers.ts"; // fork: comma-drafts
+import { CommaDraftToolkit } from "./toolkits/forkCommaDrafts/tools.ts"; // fork: comma-drafts
 import * as Feedback from "../feedback/FeedbackService.ts";
 import { EnvironmentToolkit } from "./toolkits/environment/tools.ts";
 import * as EnvironmentHandlers from "./toolkits/environment/handlers.ts";
@@ -1676,6 +1678,7 @@ export const layerTools = Layer.mergeAll(
   layerAttachmentToolkit,
   layerProjectRegistration,
   layerFeedbackToolkit,
+  toolkitRegistration(CommaDraftToolkit, CommaDraftHandlers.layer), // fork: comma-drafts
   layerEnvironmentToolkit,
   layerThemeToolkit,
   layerPreviewControlsRegistration,

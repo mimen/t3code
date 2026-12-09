@@ -793,6 +793,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "link_request.record":
     case "feedback_request.record":
     case "handoff_request.record":
+    case "comma_draft.record": // fork: comma-drafts
       return command.threadId;
     case "thread.fork":
     case "thread.merge_back":
@@ -12294,6 +12295,87 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  /** fork: comma-drafts. Records or updates the card for a draft an agent placed in Comma. */
+  const dispatchCommaDraftRecord = Effect.fn("orchestrationV2.dispatch.commaDraftRecord")(
+    function* (
+      command: Extract<OrchestrationV2InternalCommand, { readonly type: "comma_draft.record" }>,
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    ) {
+      const projection = yield* projectionStore
+        .getThreadRecords(
+          command.threadId,
+          ["runs", "nodes", "turnItems", "attempts", "providerTurns"],
+          { turnItemTypes: ["comma_draft"], messageRoles: [] },
+        )
+        .pipe(
+          Effect.mapError(
+            (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
+          ),
+        );
+      const fail = (cause: string) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        });
+      const run = projection.runs.find((candidate) => candidate.id === command.runId);
+      const existing = projection.turnItems.find((item) => item.id === command.turnItemId);
+      if (
+        existing !== undefined &&
+        (existing.type !== "comma_draft" || existing.runId !== command.runId)
+      ) {
+        return yield* fail(
+          `Turn item ${command.turnItemId} is not a Comma draft of run ${command.runId}.`,
+        );
+      }
+      if (run === undefined) return yield* fail(`Run ${command.runId} does not exist.`);
+      const nodeId = existing?.nodeId ?? command.nodeId;
+      const now = yield* DateTime.now;
+      const {
+        type: _type,
+        commandId: _commandId,
+        threadId: _threadId,
+        runId: _runId,
+        nodeId: _nodeId,
+        turnItemId: _turnItemId,
+        ...fields
+      } = command;
+      // The card's own state is `draftStatus`; the item is complete so no run sweep touches it.
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "turn-item.updated",
+        threadId: command.threadId,
+        runId: command.runId,
+        ...(nodeId === null ? {} : { nodeId }),
+        providerInstanceId: run.providerInstanceId,
+        occurredAt: now,
+        payload: {
+          id: command.turnItemId,
+          threadId: command.threadId,
+          runId: command.runId,
+          nodeId,
+          providerThreadId: existing?.providerThreadId ?? run.providerThreadId,
+          providerTurnId:
+            existing === undefined
+              ? (providerTurnForRun(projection, run)?.id ?? null)
+              : existing.providerTurnId,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: existing?.ordinal ?? (yield* nextTurnItemOrdinal(projection)),
+          status: "completed",
+          title: `Draft to ${command.recipientName}`,
+          startedAt: existing?.startedAt ?? now,
+          completedAt: command.draftStatus === "open" ? (existing?.startedAt ?? now) : now,
+          updatedAt: now,
+          type: "comma_draft",
+          ...fields,
+        },
+      });
+    },
+  );
+
   /** Records or updates the card for a move an agent asked the user to make. */
   const dispatchHandoffRequestRecord = Effect.fn("orchestrationV2.dispatch.handoffRequestRecord")(
     function* (
@@ -17903,6 +17985,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "feedback_request.record":
         yield* dispatchFeedbackRequestRecord(command, events);
+        break;
+      case "comma_draft.record": // fork: comma-drafts
+        yield* dispatchCommaDraftRecord(command, events);
         break;
       case "handoff_request.record":
         yield* dispatchHandoffRequestRecord(command, events);

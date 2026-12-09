@@ -13,7 +13,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 /**
- * Fork: hands a bot thread's inbox to the run whose provider turn just started there, oldest
+ * Fork: hands a thread's inbox to the run whose provider turn just started there, oldest
  * first, each as a steer from the thread that left it. A message no run can take stays for the
  * next one, and the ones behind it are still offered. A run can take a steer only once its
  * provider turn runs, so that is the trigger.
@@ -34,7 +34,8 @@ const make = Effect.gen(function* () {
   const deliver = Effect.fn("ForkBotInboxReactor.deliver")(
     function* (threadId: ThreadId) {
       const { thread } = yield* projections.getThreadRecords(threadId, []);
-      if (!thread.botId || thread.archivedAt !== null) return;
+      // Any thread's inbox: bots get messages here, and sent Comma drafts leave a note (fork: comma-drafts).
+      if (thread.archivedAt !== null) return;
       for (const message of thread.botInbox ?? []) {
         // Deterministic ids, so a replayed start cannot deliver a message twice.
         const steered = yield* threads

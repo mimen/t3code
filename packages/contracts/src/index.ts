@@ -52,6 +52,7 @@ export * from "./threadPullRequest.ts";
 export * from "./threadSearch.ts";
 export * from "./threadTags.ts";
 export * from "./forkBots.ts"; // fork: bots
+export * from "./forkCommaDrafts.ts"; // fork: comma-drafts
 export * from "./forkBotQuestions.ts"; // fork: bots
 export * from "./forkFleetSearch.ts"; // fork: fleet-search
 export * from "./threadTitle.ts";

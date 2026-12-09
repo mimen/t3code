@@ -5677,6 +5677,7 @@
   "680804065f42e3a9": "Fil créé",
   "40a7e6fe2f6fce24": "Retour pour l'équipe T3",
   "fd895c390f33d87d": "Déplacer ce fil",
+  "c2fca5e6d30fbf08": ["Draft to ", ["name"]],
   "804788512db53b4b": ["Associer ", ["target"]],
   "3731506899160dae": "Appel d’outil",
   "16f96e4020f1904a": "Plan proposé",
@@ -9701,6 +9702,20 @@
     }
   ],
   "1b1131295f62c44c": "Le processus du fournisseur n’existe plus. Interrompez ou redémarrez le fil enfant pour répondre.",
+  "999aac5b220405ac": "Could not reach Comma. Try again.",
+  "e51b0cbeb3a47ad6": ["Sent to ", ["name"]],
+  "48c5195077e7d51f": ["Replaced draft to ", ["name"]],
+  "255abaf936a1715c": ["Discarded draft to ", ["name"]],
+  "ec4b4abd029af2c2": "Subject",
+  "9ca7bbf581992aac": ["Message to ", ["name"]],
+  "fb0fe404ad23c0c5": "Send (⌘↵)",
+  "d95c0ec500affcbd": "Hide",
+  "00513a3b28638818": "View",
+  "4fc630d6b2bf647f": "Restore",
+  "17e8150a22728a1b": "Open in Comma",
+  "e91b79ab2328e11e": "Edited in Comma",
+  "97585565390197f6": "Abandonner",
+  "653405e4ed498d9f": "Envoyer",
   "410ca2b79a82f31f": [
     "Impossible de charger la sortie : ",
     {
@@ -9989,7 +10004,6 @@
   "bf19826f81484328": "Inclure la conversation",
   "ddb7e6f8ce99e657": "Seule une personne autorisée à exécuter des agents sur cette machine peut l'envoyer ou le refuser.",
   "03c1eb603c112f47": "Ne pas envoyer",
-  "653405e4ed498d9f": "Envoyer",
   "f983c86e40757526": ["Ligne ", ["lineStart"]],
   "a2d36524ccd2b5fb": ["Lignes ", ["lineStart"], "–", ["lineEnd"]],
   "f63fb71a692af97e": "Contenu du fichier",
@@ -20726,7 +20740,6 @@
       }
     }
   ],
-  "97585565390197f6": "Abandonner",
   "9d751177d2dfe094": "Connexion",
   "1be0173cb31a7f78": "L’utiliser",
   "55691ca2a2110600": "Titres des fils et autres textes générés",

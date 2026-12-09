@@ -2617,6 +2617,16 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
+    // fork: comma-drafts
+    actOnCommaDraft: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:fork-comma-drafts:act",
+      tag: WS_METHODS.forkCommaDraftAct,
+      concurrency: {
+        mode: "singleFlight",
+        key: ({ environmentId, input }) =>
+          JSON.stringify([environmentId, input.threadId, input.turnItemId]),
+      },
+    }),
     answerFeedbackRequest: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:agent-feedback:answer-request",
       tag: WS_METHODS.agentFeedbackAnswerRequest,
