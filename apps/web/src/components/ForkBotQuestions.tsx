@@ -42,13 +42,16 @@ import ChatMarkdown from "./ChatMarkdown";
 import { OptionRadio } from "./chat/ComposerPendingUserInputPanel";
 import {
   buildForkBotCards,
+  createForkBotAnswerBatcher,
   type ForkBotCard,
+  forkBotAskQuestion,
   forkBotItemAnswer,
   forkBotItemKey,
   forkBotRequestKey,
-  markForkBotItemAnswered,
+  markForkBotItemSending,
   markForkBotQuestionAnswered,
   recommendedFirst,
+  settleForkBotItem,
   useForkBotQuestionsSession,
 } from "./ForkBotQuestions.logic";
 import { ForkBotIcon } from "./Sidebar.forkBots";
@@ -69,31 +72,38 @@ type Card = ForkBotCard<
   ForkBotQuestion & { readonly environmentId: EnvironmentId },
   ForkBotQueueEntry & { readonly environmentId: EnvironmentId }
 >;
-type QuestionCard = Extract<Card, { readonly kind: "picker" }>;
 type ItemCard = Extract<Card, { readonly kind: "item" }>;
 
-/** Fork: one place to answer every bot's open pickers, which stream in while it is open. */
+/** How long the view holds an answer to a logged ask, so answers to one bot go as one message. */
+const ANSWER_BATCH_WINDOW_MS = 4_000;
+const queueItemAnswer = createForkBotAnswerBatcher(ANSWER_BATCH_WINDOW_MS);
+
+const cardKey = (card: Card) =>
+  card.kind === "picker" ? forkBotRequestKey(card) : forkBotItemKey(card);
+
+/** Fork: one place to answer every bot's questions, live pickers and logged asks alike. */
 export function ForkBotQuestionsPage() {
   const gt = useGT();
   const { pending, questions, items, sidebarOrder } = useForkBotQuestions();
   const { answeredBots, answeredRequests, answeredItems } = useForkBotQuestionsSession();
-  const cards = buildForkBotCards(
+  const { groups, olderAsks } = buildForkBotCards(
     questions.filter((question) => !answeredRequests.has(forkBotRequestKey(question))),
     items,
     { sidebarOrder, answeredBots, answeredItems },
   );
+  const cardCount = groups.reduce((sum, cards) => sum + cards.length, 0);
   return (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b">
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{gt`Bot questions`}</h1>
-          {cards.length > 0 ? (
-            <span className="text-xs text-muted-foreground tabular-nums">{cards.length}</span>
+          {cardCount > 0 ? (
+            <span className="text-xs text-muted-foreground tabular-nums">{cardCount}</span>
           ) : null}
         </WorkspacePageHeader>
         <ScrollArea className="min-h-0 flex-1" observeContent>
-          <WorkspacePageContainer className="gap-4 px-3 sm:px-6">
-            {cards.length === 0 ? (
+          <WorkspacePageContainer className="gap-6 px-3 sm:px-6">
+            {cardCount === 0 ? (
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 {pending ? <Spinner size="xs" /> : null}
                 {pending
@@ -101,14 +111,20 @@ export function ForkBotQuestionsPage() {
                   : gt`No bot is waiting on an answer. New questions appear here as bots ask them.`}
               </p>
             ) : (
-              cards.map((card) =>
-                card.kind === "picker" ? (
-                  <ForkBotQuestionCard key={forkBotRequestKey(card)} card={card} />
-                ) : (
-                  <ForkBotItemCard key={forkBotItemKey(card)} card={card} />
-                ),
-              )
+              groups.map((cards) => (
+                <section
+                  key={`${cards[0]!.environmentId}\n${cards[0]!.threadId}`}
+                  data-testid="fork-bot-question-group"
+                  className="flex flex-col gap-3"
+                >
+                  <BotGroupHeader card={cards[0]!} />
+                  {cards.map((card) => (
+                    <ForkBotQuestionCard key={cardKey(card)} card={card} />
+                  ))}
+                </section>
+              ))
             )}
+            {olderAsks.length > 0 ? <OlderAsks entries={olderAsks} /> : null}
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
@@ -116,21 +132,67 @@ export function ForkBotQuestionsPage() {
   );
 }
 
-function ForkBotQuestionCard(props: { readonly card: QuestionCard }) {
+function BotGroupHeader(props: { readonly card: Card }) {
+  const group = props.card;
+  const gt = useGT();
+  const bot = useForkBot(group.environmentId, group.botId);
+  return (
+    <header className="flex min-w-0 items-center gap-2">
+      <ForkBotIcon bot={bot} className="size-4" />
+      <h2 className="min-w-0 truncate text-sm font-medium">{bot?.name ?? group.botId}</h2>
+      <Link
+        to="/$environmentId/$threadId"
+        params={buildThreadRouteParams(
+          scopeThreadRef(group.environmentId, ThreadId.make(group.threadId)),
+        )}
+        className="ms-auto shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
+      >
+        {gt`Open thread`}
+      </Link>
+    </header>
+  );
+}
+
+/**
+ * Every card reads like the question picker: the bot's context, then each question with its
+ * options and an Other box. A live picker answers through the request; a logged ask goes to the
+ * bot thread as `<id>: <answer>`.
+ */
+function ForkBotQuestionCard(props: { readonly card: Card }) {
   const { card } = props;
   const gt = useGT();
-  const threadRef = scopeThreadRef(card.environmentId, card.threadId);
-  const draftKey = userInputDraftKey(card.environmentId, card.threadId, card.requestId);
+  const threadRef = scopeThreadRef(card.environmentId, ThreadId.make(card.threadId));
+  const thread = useThreadShell(threadRef);
+  const questions = card.kind === "picker" ? card.questions : [forkBotAskQuestion(card.item)];
+  const context = card.kind === "picker" ? card.context : [card.item.context];
+  const draftKey = userInputDraftKey(
+    card.environmentId,
+    card.threadId,
+    card.kind === "picker" ? card.requestId : `bot-item:${forkBotItemKey(card)}`,
+  );
   const stored = usePendingUserInputAnswers((state) => state[draftKey] ?? NO_DRAFTS);
-  const drafts = seedUserInputDraftAnswers(card.questions, stored);
-  const answers = buildPendingUserInputAnswers(card.questions, drafts);
+  const drafts = seedUserInputDraftAnswers(questions, stored);
+  const answers = buildPendingUserInputAnswers(questions, drafts);
   const canOperate = useEnvironmentScope(card.environmentId, AuthOrchestrationOperateScope);
   const respond = useOrchestrationCommand(threadEnvironment.respondToUserInput, {
     reportFailure: false,
   });
+  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const sending = useForkBotQuestionsSession(
+    (state) => card.kind === "item" && state.sendingItems.has(forkBotItemKey(card)),
+  );
+  const itemError = useForkBotQuestionsSession((state) =>
+    card.kind === "item" ? (state.itemErrors.get(forkBotItemKey(card)) ?? null) : null,
+  );
   const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const answerable = card.responseCapability !== "not_resumable" && canOperate;
+  const [pickerError, setPickerError] = useState<string | null>(null);
+  const busy = submitting || sending;
+  // An empty multi-select would send the bot a bare id, so a logged ask needs a pick or words.
+  const ready =
+    answers !== null && (card.kind === "picker" || (answers[card.item.id]?.length ?? 0) > 0);
+  const answerable =
+    canOperate &&
+    (card.kind === "picker" ? card.responseCapability !== "not_resumable" : thread !== null);
 
   const setDraft = (questionId: string, next: PendingUserInputDraftAnswer) =>
     usePendingUserInputAnswers.setState((state) => ({
@@ -138,44 +200,86 @@ function ForkBotQuestionCard(props: { readonly card: QuestionCard }) {
       [draftKey]: { ...state[draftKey], [questionId]: next },
     }));
 
-  const submit = async () => {
-    if (answers === null || submitting) return;
+  const failureMessage = (result: Parameters<typeof squashAtomCommandFailure>[0]) =>
+    thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Failed to send the answer.`;
+
+  const submitPicker = async (picker: Extract<Card, { readonly kind: "picker" }>) => {
+    if (answers === null) return;
     setSubmitting(true);
-    setError(null);
+    setPickerError(null);
     const result = await respond({
-      environmentId: card.environmentId,
-      input: { threadId: card.threadId, requestId: card.requestId, answers },
+      environmentId: picker.environmentId,
+      input: { threadId: picker.threadId, requestId: picker.requestId, answers },
     });
     setSubmitting(false);
-    if (result._tag === "Success") {
-      markForkBotQuestionAnswered(card);
-      return;
-    }
-    if (!isAtomCommandInterrupted(result)) {
-      setError(
-        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-          gt`Failed to submit the answers.`,
-      );
-    }
+    if (result._tag === "Success") markForkBotQuestionAnswered(picker);
+    else if (!isAtomCommandInterrupted(result)) setPickerError(failureMessage(result));
   };
 
+  const submitItem = (item: ItemCard) => {
+    const answer = answers?.[item.item.id];
+    if (!ready || answer === undefined || thread === null) return;
+    markForkBotItemSending(item);
+    queueItemAnswer(
+      `${item.environmentId}\n${item.threadId}`,
+      {
+        text: forkBotItemAnswer(item.item.id, answer),
+        settle: (error) => settleForkBotItem(item, error),
+      },
+      async (text) => {
+        const result = await startTurn({
+          environmentId: item.environmentId,
+          input: {
+            threadId: thread.id,
+            message: { messageId: newMessageId(), role: "user", text, attachments: [] },
+            runtimeMode: thread.runtimeMode,
+            interactionMode: thread.interactionMode,
+            dispatchMode: "auto",
+          },
+        });
+        if (result._tag === "Success" || isAtomCommandInterrupted(result)) return null;
+        return failureMessage(result);
+      },
+    );
+  };
+
+  const error = card.kind === "picker" ? pickerError : itemError;
   return (
     <article
       data-testid="fork-bot-question-card"
       className="flex flex-col gap-3 rounded-xl border bg-card p-3 sm:p-4"
     >
-      <CardHeader card={card} />
-      {card.context.length > 0 ? (
-        <Collapsible>
+      {card.due === null && card.followUpTo === null ? null : (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          {card.due === null ? null : (
+            <Badge variant="warning" size="sm">
+              {gt`Due ${{ date: new Date(card.due).toLocaleDateString(undefined, { month: "short", day: "numeric" }) }}`}
+            </Badge>
+          )}
+          {card.followUpTo === null ? null : (
+            <span
+              data-testid="fork-bot-question-follow-up"
+              className="flex min-w-0 items-center gap-1.5"
+            >
+              <CornerDownRightIcon className="size-3.5 shrink-0" />
+              <span className="min-w-0 truncate">
+                {card.followUpTo
+                  ? gt`Follow-up to “${{ header: card.followUpTo }}”`
+                  : gt`Follow-up to your answer`}
+              </span>
+            </span>
+          )}
+        </div>
+      )}
+      {context.length > 0 ? (
+        <Collapsible defaultOpen>
           <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
             <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
-            {card.context.length > 1
-              ? gt`What the bot said before asking (${{ count: card.context.length }} messages)`
-              : gt`What the bot said before asking`}
+            {gt`Context`}
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div className="mt-2 flex flex-col divide-y rounded-lg bg-muted/40">
-              {card.context.map((text) => (
+              {context.map((text) => (
                 <ChatMarkdown
                   key={text}
                   text={text}
@@ -188,12 +292,12 @@ function ForkBotQuestionCard(props: { readonly card: QuestionCard }) {
           </CollapsiblePanel>
         </Collapsible>
       ) : null}
-      {card.questions.map((question) => (
+      {questions.map((question) => (
         <QuestionBlock
           key={question.id}
           question={question}
           draft={drafts[question.id]}
-          disabled={!answerable || submitting}
+          disabled={!answerable || busy}
           threadRef={threadRef}
           onChange={(next) => setDraft(question.id, next)}
         />
@@ -202,147 +306,63 @@ function ForkBotQuestionCard(props: { readonly card: QuestionCard }) {
         {error === null ? null : (
           <p className="me-auto text-xs text-destructive-foreground">{error}</p>
         )}
-        {card.responseCapability === "not_resumable" ? (
+        {card.kind === "picker" && card.responseCapability === "not_resumable" ? (
           <p className="me-auto text-xs text-muted-foreground">
             {gt`This question can no longer be answered here. Open the thread.`}
           </p>
         ) : null}
         <Button
           size="sm"
-          disabled={!answerable || answers === null || submitting}
-          onClick={() => void submit()}
-        >
-          {submitting ? <Spinner size="xs" /> : null}
-          {card.questions.length > 1 ? gt`Submit answers` : gt`Submit answer`}
-        </Button>
-      </footer>
-    </article>
-  );
-}
-
-function CardHeader(props: { readonly card: Card }) {
-  const { card } = props;
-  const gt = useGT();
-  const bot = useForkBot(card.environmentId, card.botId);
-  return (
-    <>
-      <header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <ForkBotIcon bot={bot} className="size-4" />
-        <span className="min-w-0 truncate text-sm font-medium">{bot?.name ?? card.botId}</span>
-        {card.due === null ? null : (
-          <Badge variant="warning" size="sm">
-            {gt`Due ${{ date: new Date(card.due).toLocaleDateString(undefined, { month: "short", day: "numeric" }) }}`}
-          </Badge>
-        )}
-        <Link
-          to="/$environmentId/$threadId"
-          params={buildThreadRouteParams(
-            scopeThreadRef(card.environmentId, ThreadId.make(card.threadId)),
-          )}
-          className="ms-auto shrink-0 text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline"
-        >
-          {gt`Open thread`}
-        </Link>
-      </header>
-      {card.followUpTo === null ? null : (
-        <p
-          data-testid="fork-bot-question-follow-up"
-          className="flex items-center gap-1.5 text-xs text-muted-foreground"
-        >
-          <CornerDownRightIcon className="size-3.5 shrink-0" />
-          <span className="min-w-0 truncate">
-            {card.followUpTo
-              ? gt`Follow-up to “${{ header: card.followUpTo }}”`
-              : gt`Follow-up to your answer`}
-          </span>
-        </p>
-      )}
-    </>
-  );
-}
-
-/** A decision the bot logged in its report but has not asked with a picker: answered in words. */
-function ForkBotItemCard(props: { readonly card: ItemCard }) {
-  const { card } = props;
-  const gt = useGT();
-  const threadRef = scopeThreadRef(card.environmentId, ThreadId.make(card.threadId));
-  const thread = useThreadShell(threadRef);
-  const canOperate = useEnvironmentScope(card.environmentId, AuthOrchestrationOperateScope);
-  const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
-  const [answer, setAnswer] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async () => {
-    if (answer.trim() === "" || submitting || thread === null) return;
-    setSubmitting(true);
-    setError(null);
-    const result = await startTurn({
-      environmentId: card.environmentId,
-      input: {
-        threadId: thread.id,
-        message: {
-          messageId: newMessageId(),
-          role: "user",
-          text: forkBotItemAnswer(card.item.id, answer),
-          attachments: [],
-        },
-        runtimeMode: thread.runtimeMode,
-        interactionMode: thread.interactionMode,
-        dispatchMode: "auto",
-      },
-    });
-    setSubmitting(false);
-    if (result._tag === "Success") {
-      markForkBotItemAnswered(card);
-      return;
-    }
-    if (!isAtomCommandInterrupted(result)) {
-      setError(
-        thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Failed to send the answer.`,
-      );
-    }
-  };
-
-  return (
-    <article
-      data-testid="fork-bot-item-card"
-      className="flex flex-col gap-3 rounded-xl border bg-card p-3 sm:p-4"
-    >
-      <CardHeader card={card} />
-      <fieldset
-        className="flex min-w-0 flex-col gap-1.5 border-t pt-3"
-        disabled={!canOperate || submitting}
-      >
-        <Badge variant="outline" size="sm" className="self-start">
-          {card.item.id}
-        </Badge>
-        <p className="text-sm text-foreground/85 wrap-anywhere">{card.item.summary}</p>
-        <Textarea
-          aria-label={gt`Answer for ${{ id: card.item.id }}`}
-          placeholder={gt`Your answer`}
-          value={answer}
-          onChange={(event) => setAnswer(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void submit();
+          disabled={!answerable || !ready || busy}
+          onClick={() => {
+            if (card.kind === "picker") void submitPicker(card);
+            else submitItem(card);
           }}
-          rows={2}
-        />
-      </fieldset>
-      <footer className="flex flex-wrap items-center justify-end gap-2">
-        {error === null ? null : (
-          <p className="me-auto text-xs text-destructive-foreground">{error}</p>
-        )}
-        <Button
-          size="sm"
-          disabled={!canOperate || answer.trim() === "" || submitting || thread === null}
-          onClick={() => void submit()}
         >
-          {submitting ? <Spinner size="xs" /> : null}
-          {gt`Send answer`}
+          {busy ? <Spinner size="xs" /> : null}
+          {sending ? gt`Sending…` : questions.length > 1 ? gt`Submit answers` : gt`Submit answer`}
         </Button>
       </footer>
     </article>
+  );
+}
+
+/** Decides logged before they carried a question: counted here, listed on demand. */
+function OlderAsks(props: {
+  readonly entries: ReadonlyArray<ForkBotQueueEntry & { readonly environmentId: EnvironmentId }>;
+}) {
+  const gt = useGT();
+  const count = props.entries.length;
+  return (
+    <Collapsible data-testid="fork-bot-older-asks">
+      <CollapsibleTrigger className="group flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+        <ChevronRightIcon className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
+        {count === 1
+          ? gt`1 older ask needs its bot to reframe it`
+          : gt`${{ count }} older asks need their bot to reframe them`}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <ul className="mt-2 flex flex-col gap-1.5 text-xs text-muted-foreground">
+          {props.entries.map((entry) => (
+            <OlderAsk key={forkBotItemKey(entry)} entry={entry} />
+          ))}
+        </ul>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+}
+
+function OlderAsk(props: {
+  readonly entry: ForkBotQueueEntry & { readonly environmentId: EnvironmentId };
+}) {
+  const { entry } = props;
+  const bot = useForkBot(entry.environmentId, entry.botId);
+  return (
+    <li className="flex min-w-0 items-center gap-2">
+      <ForkBotIcon bot={bot} className="size-3.5" />
+      <span className="shrink-0 font-medium text-foreground/80">{entry.item.id}</span>
+      <span className="min-w-0 truncate">{entry.item.summary}</span>
+    </li>
   );
 }
 

@@ -1,4 +1,10 @@
-import { forkBotItemDueMs } from "@t3tools/contracts";
+import {
+  type ForkBotAskItem,
+  type ForkBotItem,
+  forkBotItemDueMs,
+  isForkBotAskItem,
+  type OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts";
 import { create } from "zustand";
 
 interface CardSource {
@@ -14,13 +20,11 @@ interface PickerSource extends CardSource {
 
 /** A queue item a bot reported, with its thread. */
 export interface ForkBotLoggedItem extends CardSource {
-  readonly item: {
-    readonly id: string;
-    readonly kind: "decide" | "do";
-    readonly summary: string;
-    readonly due?: string | undefined;
-  };
+  readonly item: ForkBotItem;
 }
+
+/** A logged decide the user can answer here, because it carries its question and options. */
+export type ForkBotLoggedAsk<I extends ForkBotLoggedItem> = I & { readonly item: ForkBotAskItem };
 
 export type ForkBotCard<P extends PickerSource, I extends ForkBotLoggedItem> =
   | (P & {
@@ -28,7 +32,7 @@ export type ForkBotCard<P extends PickerSource, I extends ForkBotLoggedItem> =
       readonly due: number | null;
       readonly followUpTo: string | null;
     })
-  | (I & {
+  | (ForkBotLoggedAsk<I> & {
       readonly kind: "item";
       readonly due: number | null;
       readonly followUpTo: string | null;
@@ -47,9 +51,10 @@ export function pickerNamesItem(picker: PickerSource, id: string): boolean {
 }
 
 /**
- * One card per open picker and per logged ask no picker names yet. Cards with a due date come
- * first, soonest first, each by its own item; then follow-ups to answers given in this view; then
- * the rest in sidebar order.
+ * Cards grouped by bot: one per open picker and per logged ask no picker names yet. Cards with a
+ * due date come first, soonest first; then follow-ups to answers given in this view; then the rest
+ * in sidebar order. A bot's group sits where its first card would. Decides logged without a
+ * question are only counted, in `olderAsks`, and `do` items stay out.
  */
 export function buildForkBotCards<P extends PickerSource, I extends ForkBotLoggedItem>(
   pickers: readonly P[],
@@ -60,18 +65,27 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
     readonly answeredBots: ReadonlyMap<string, AnsweredBot>;
     readonly answeredItems: ReadonlySet<string>;
   },
-): Array<ForkBotCard<P, I>> {
+) {
   const sameThread = (left: CardSource, right: CardSource) =>
     left.environmentId === right.environmentId && left.threadId === right.threadId;
-  const dueOf = (item: I["item"]) => (item.due === undefined ? null : forkBotItemDueMs(item.due));
+  const dueOf = (item: ForkBotItem) => (item.due === undefined ? null : forkBotItemDueMs(item.due));
   const followUpTo = (source: CardSource) =>
     input.answeredBots.get(key(source.environmentId, source.botId))?.header ?? null;
+  const namedByPicker = (entry: I) =>
+    pickers.some((picker) => sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id));
+  const open = items.filter(
+    (entry) =>
+      entry.item.kind === "decide" &&
+      !input.answeredItems.has(forkBotItemKey(entry)) &&
+      !namedByPicker(entry),
+  );
 
   const pickerCards = pickers.map((picker) => {
-    const named = items.filter(
-      (entry) => sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id),
+    const dues = items.flatMap((entry) =>
+      sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id)
+        ? (dueOf(entry.item) ?? [])
+        : [],
     );
-    const dues = named.flatMap((entry) => dueOf(entry.item) ?? []);
     return {
       ...picker,
       kind: "picker" as const,
@@ -79,24 +93,21 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
       followUpTo: followUpTo(picker),
     };
   });
-  const itemCards = items
-    .filter(
-      (entry) =>
-        entry.item.kind === "decide" &&
-        !input.answeredItems.has(forkBotItemKey(entry)) &&
-        !pickers.some(
-          (picker) => sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id),
-        ),
-    )
-    .map((entry) => ({
-      ...entry,
-      kind: "item" as const,
-      due: dueOf(entry.item),
-      followUpTo: followUpTo(entry),
-    }));
+  const itemCards = open.flatMap((entry) =>
+    isForkBotAskItem(entry.item)
+      ? [
+          {
+            ...(entry as ForkBotLoggedAsk<I>),
+            kind: "item" as const,
+            due: dueOf(entry.item),
+            followUpTo: followUpTo(entry),
+          },
+        ]
+      : [],
+  );
 
   const position = new Map(input.sidebarOrder.map((threadKey, index) => [threadKey, index]));
-  return [...pickerCards, ...itemCards]
+  const sorted = [...pickerCards, ...itemCards]
     .map((card) => ({
       card,
       tier: card.due !== null ? 0 : card.followUpTo !== null ? 1 : 2,
@@ -111,6 +122,18 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
         left.createdAt.localeCompare(right.createdAt),
     )
     .map(({ card }) => card as ForkBotCard<P, I>);
+
+  // Each bot thread's cards in a group, placed where its first card sorts.
+  const groups = new Map<string, Array<ForkBotCard<P, I>>>();
+  for (const card of sorted) {
+    const threadKey = key(card.environmentId, card.threadId);
+    groups.set(threadKey, [...(groups.get(threadKey) ?? []), card]);
+  }
+  return {
+    groups: [...groups.values()],
+    /** Decides logged before they carried a question, which their bot has to ask again. */
+    olderAsks: open.filter((entry) => !isForkBotAskItem(entry.item)),
+  };
 }
 
 /** An option the bot marked as its pick, which the card lists first. */
@@ -119,8 +142,55 @@ export function recommendedFirst<T extends { readonly label: string }>(options: 
   return options.toSorted((left, right) => Number(recommended(right)) - Number(recommended(left)));
 }
 
-/** The message that answers a logged ask: the bot reads which item it settles from the id. */
-export const forkBotItemAnswer = (id: string, answer: string) => `${id}: ${answer.trim()}`;
+/** A logged ask as the one question its card shows, headed by the bot's id for it. */
+export function forkBotAskQuestion(item: ForkBotAskItem): OrchestrationV2UserInputQuestion {
+  return {
+    id: item.id,
+    header: item.id,
+    question: item.question,
+    options: item.options,
+    ...(item.multiSelect === undefined ? {} : { multiSelect: item.multiSelect }),
+    allowCustomAnswer: true,
+  };
+}
+
+/** The line that answers a logged ask: the bot reads which item it settles from the id. */
+export function forkBotItemAnswer(id: string, answer: string | readonly string[]) {
+  return `${id}: ${typeof answer === "string" ? answer.trim() : answer.join(", ")}`;
+}
+
+interface BatchedAnswer {
+  readonly text: string;
+  /** Called once the batch went out, with the error when it did not. */
+  readonly settle: (error: string | null) => void;
+}
+
+/**
+ * Answers to one bot thread that arrive within `windowMs` of each other leave as one message, one
+ * answer per line, so the bot wakes once for all of them.
+ */
+export function createForkBotAnswerBatcher(windowMs: number) {
+  const batches = new Map<
+    string,
+    { readonly answers: readonly BatchedAnswer[]; readonly timer: ReturnType<typeof setTimeout> }
+  >();
+  return (
+    threadKey: string,
+    answer: BatchedAnswer,
+    send: (text: string) => Promise<string | null>,
+  ) => {
+    const batch = batches.get(threadKey);
+    if (batch) clearTimeout(batch.timer);
+    const answers = [...(batch?.answers ?? []), answer];
+    const timer = setTimeout(() => {
+      batches.delete(threadKey);
+      void send(answers.map((queued) => queued.text).join("\n")).then((error) => {
+        for (const queued of answers) queued.settle(error);
+      });
+    }, windowMs);
+    batches.set(threadKey, { answers, timer });
+  };
+}
 
 interface AnsweredBot {
   /** The answered card's first question header, or the item id, which a follow-up names. */
@@ -132,7 +202,16 @@ export const useForkBotQuestionsSession = create<{
   readonly answeredBots: ReadonlyMap<string, AnsweredBot>;
   readonly answeredRequests: ReadonlySet<string>;
   readonly answeredItems: ReadonlySet<string>;
-}>(() => ({ answeredBots: new Map(), answeredRequests: new Set(), answeredItems: new Set() }));
+  /** Logged asks answered and waiting in a batch to go out. */
+  readonly sendingItems: ReadonlySet<string>;
+  readonly itemErrors: ReadonlyMap<string, string>;
+}>(() => ({
+  answeredBots: new Map(),
+  answeredRequests: new Set(),
+  answeredItems: new Set(),
+  sendingItems: new Set(),
+  itemErrors: new Map(),
+}));
 
 export function markForkBotQuestionAnswered(question: {
   readonly environmentId: string;
@@ -150,13 +229,32 @@ export function markForkBotQuestionAnswered(question: {
   }));
 }
 
-export function markForkBotItemAnswered(entry: ForkBotLoggedItem) {
-  useForkBotQuestionsSession.setState((state) => ({
-    answeredBots: new Map(state.answeredBots).set(key(entry.environmentId, entry.botId), {
-      header: entry.item.id,
-    }),
-    answeredItems: new Set(state.answeredItems).add(forkBotItemKey(entry)),
-  }));
+export function markForkBotItemSending(entry: ForkBotLoggedItem) {
+  const itemKey = forkBotItemKey(entry);
+  useForkBotQuestionsSession.setState((state) => {
+    const itemErrors = new Map(state.itemErrors);
+    itemErrors.delete(itemKey);
+    return { sendingItems: new Set(state.sendingItems).add(itemKey), itemErrors };
+  });
+}
+
+/** The batch carrying this answer went out, or failed and hands the card back with the error. */
+export function settleForkBotItem(entry: ForkBotLoggedItem, error: string | null) {
+  const itemKey = forkBotItemKey(entry);
+  useForkBotQuestionsSession.setState((state) => {
+    const sendingItems = new Set(state.sendingItems);
+    sendingItems.delete(itemKey);
+    if (error !== null) {
+      return { sendingItems, itemErrors: new Map(state.itemErrors).set(itemKey, error) };
+    }
+    return {
+      sendingItems,
+      answeredBots: new Map(state.answeredBots).set(key(entry.environmentId, entry.botId), {
+        header: entry.item.id,
+      }),
+      answeredItems: new Set(state.answeredItems).add(itemKey),
+    };
+  });
 }
 
 export const forkBotRequestKey = (question: {
@@ -164,5 +262,6 @@ export const forkBotRequestKey = (question: {
   readonly requestId: string;
 }) => key(question.environmentId, question.requestId);
 
+/** Includes the question, so a bot that asks again under the same id gets a fresh card. */
 export const forkBotItemKey = (entry: ForkBotLoggedItem) =>
-  `${key(entry.environmentId, entry.threadId)}\n${entry.item.id}`;
+  [entry.environmentId, entry.threadId, entry.item.id, entry.item.question ?? ""].join("\n");

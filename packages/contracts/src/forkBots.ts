@@ -89,15 +89,93 @@ export function forkBotItemDueMs(due: string): number {
   );
 }
 
-/** One thing in the user's queue: a decision only they can make, or an act only they can do. */
-export const ForkBotItem = Schema.Struct({
-  /** The bot's own handle for it, shown on the row, e.g. "ARC-1". */
-  id: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
-  kind: Schema.Literals(["decide", "do"]),
-  summary: TrimmedNonEmptyString.check(Schema.isMaxLength(FORK_BOT_ITEM_SUMMARY_MAX_LENGTH)),
+const ForkBotItemId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+const ForkBotItemSummary = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(FORK_BOT_ITEM_SUMMARY_MAX_LENGTH),
+);
+
+/** One answer a decide offers, as a question picker shows it. */
+export const ForkBotDecideOption = Schema.Struct({
+  label: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  description: TrimmedNonEmptyString.check(Schema.isMaxLength(400)),
+});
+export type ForkBotDecideOption = typeof ForkBotDecideOption.Type;
+
+/** What turns a decide into a question the user can answer without opening the thread. */
+const ForkBotDecideFields = {
+  question: TrimmedNonEmptyString.check(Schema.isMaxLength(1_000)),
+  /** Markdown: the facts and the why behind the question. */
+  context: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  /** The recommended option first, its label ending "(Recommended)". */
+  options: Schema.Array(ForkBotDecideOption).check(Schema.isMinLength(2), Schema.isMaxLength(4)),
+  multiSelect: Schema.optional(Schema.Boolean),
+};
+
+/** A decision only the user can make, asked the way a question picker asks it. */
+const ForkBotDecideItem = Schema.Struct({
+  id: ForkBotItemId,
+  kind: Schema.Literal("decide"),
+  summary: ForkBotItemSummary,
+  due: Schema.optional(ForkBotItemDue),
+  ...ForkBotDecideFields,
+  question: ForkBotDecideFields.question.annotateKey({
+    messageMissingKey: "A `decide` needs `question`: the full question the user answers.",
+  }),
+  context: ForkBotDecideFields.context.annotateKey({
+    messageMissingKey:
+      "A `decide` needs `context`: markdown with the facts and the why, at most 2000 characters.",
+  }),
+  options: ForkBotDecideFields.options.annotateKey({
+    messageMissingKey:
+      "A `decide` needs 2 to 4 `options` of `{label, description}`, recommended first. Work done elsewhere is a `do`.",
+  }),
+});
+
+/** An act only the user can do somewhere else, such as a reply, a call, or a review. */
+const ForkBotDoItem = Schema.Struct({
+  id: ForkBotItemId,
+  kind: Schema.Literal("do"),
+  summary: ForkBotItemSummary,
   due: Schema.optional(ForkBotItemDue),
 });
+
+/** A bot's whole queue as it reports it: every decide carries its question, context and options. */
+export const ForkBotReportedItems = Schema.Array(
+  Schema.Union([ForkBotDecideItem, ForkBotDoItem]),
+).check(Schema.isMaxLength(FORK_BOT_MAX_ITEMS));
+
+/**
+ * One queue item as stored. Decides logged before they carried a question have only a summary,
+ * so the question fields stay optional here.
+ */
+export const ForkBotItem = Schema.Struct({
+  id: ForkBotItemId,
+  kind: Schema.Literals(["decide", "do"]),
+  summary: ForkBotItemSummary,
+  due: Schema.optional(ForkBotItemDue),
+  question: Schema.optional(ForkBotDecideFields.question),
+  context: Schema.optional(ForkBotDecideFields.context),
+  options: Schema.optional(ForkBotDecideFields.options),
+  multiSelect: ForkBotDecideFields.multiSelect,
+});
 export type ForkBotItem = typeof ForkBotItem.Type;
+
+/** A stored decide the user can answer by picking: one that carries its question and options. */
+export type ForkBotAskItem = ForkBotItem & {
+  readonly kind: "decide";
+  readonly question: string;
+  readonly context: string;
+  readonly options: ReadonlyArray<ForkBotDecideOption>;
+};
+
+export function isForkBotAskItem(item: ForkBotItem): item is ForkBotAskItem {
+  return (
+    item.kind === "decide" &&
+    item.question !== undefined &&
+    item.context !== undefined &&
+    item.options !== undefined
+  );
+}
 
 /** A bot's whole queue for the user: every open ask and owed act, or none. */
 export const ForkBotItems = Schema.Array(ForkBotItem).check(Schema.isMaxLength(FORK_BOT_MAX_ITEMS));
