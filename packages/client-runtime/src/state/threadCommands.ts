@@ -61,6 +61,7 @@ import {
   reorderActiveThread,
   setThreadAutoSettle,
   setThreadBot, // fork: bots
+  snoozeThreadBotItem, // fork: bots
   settleThread,
   snoozeThread,
   startThreadTurn,
@@ -354,6 +355,13 @@ export function createThreadEnvironmentAtoms<R, E>(
     setBot: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:set-bot",
       execute: withShellReceipt(setThreadBot),
+      scheduler,
+      concurrency,
+    }),
+    // fork: bots
+    snoozeBotItem: createEnvironmentCommand(runtime, {
+      label: "environment-data:commands:thread:snooze-bot-item",
+      execute: withShellReceipt(snoozeThreadBotItem),
       scheduler,
       concurrency,
     }),
