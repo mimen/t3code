@@ -58,6 +58,7 @@ import {
   ForkBotId,
   ForkBotInboxAdd,
   ForkBotInboxMessage,
+  ForkBotItemSnoozeFields,
   ForkBotReply,
   ForkBotReport,
 } from "./forkBots.ts"; // fork: bots
@@ -3894,6 +3895,13 @@ export const OrchestrationV2Command = Schema.Union([
     status: Schema.String,
     due: Schema.Boolean,
     items: ForkBotReport.fields.items,
+  }),
+  // fork: bots. Snoozes one logged ask until a time, or wakes it.
+  Schema.Struct({
+    type: Schema.Literal("thread.bot.item.snooze"),
+    commandId: CommandId,
+    threadId: ThreadId,
+    ...ForkBotItemSnoozeFields,
   }),
   // fork: bots. Records the reply to a run the user started on a bot thread.
   Schema.Struct({

@@ -90,6 +90,17 @@ export function forkBotItemDueMs(due: string): number {
 }
 
 const ForkBotItemId = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+/** When a snoozed ask returns to the user's questions. */
+const ForkBotSnoozedUntil = IsoDateTime.check(
+  Schema.makeFilter((value) => !Number.isNaN(Date.parse(value)) || "Not a real date"),
+);
+
+/** What `thread.bot.item.snooze` carries: the item, and its wake time or null to wake it now. */
+export const ForkBotItemSnoozeFields = {
+  itemId: ForkBotItemId,
+  snoozedUntil: Schema.NullOr(ForkBotSnoozedUntil),
+};
 const ForkBotItemSummary = TrimmedNonEmptyString.check(
   Schema.isMaxLength(FORK_BOT_ITEM_SUMMARY_MAX_LENGTH),
 );
@@ -157,8 +168,14 @@ export const ForkBotItem = Schema.Struct({
   context: Schema.optional(ForkBotDecideFields.context),
   options: Schema.optional(ForkBotDecideFields.options),
   multiSelect: ForkBotDecideFields.multiSelect,
+  /** Set by the user, never by the bot: the ask stays out of their questions until then. */
+  snoozedUntil: Schema.optional(ForkBotSnoozedUntil),
 });
 export type ForkBotItem = typeof ForkBotItem.Type;
+
+export function isForkBotItemSnoozed(item: Pick<ForkBotItem, "snoozedUntil">, nowMs: number) {
+  return item.snoozedUntil !== undefined && Date.parse(item.snoozedUntil) > nowMs;
+}
 
 /** A stored decide the user can answer by picking: one that carries its question and options. */
 export type ForkBotAskItem = ForkBotItem & {
@@ -192,31 +209,82 @@ export const ForkBotReport = Schema.Struct({
   due: Schema.Boolean,
   /** The queue itself; when present, `asks`, `owed` and `due` are read from it. */
   items: Schema.optional(ForkBotItems),
+  /**
+   * One entry per snoozed ask. `asks` still counts them and `due` leaves them out, so a client
+   * reads what is open now from its own clock: see `forkBotOpenAsks` and `forkBotDueNow`.
+   */
+  snoozes: Schema.optional(
+    Schema.Array(Schema.Struct({ until: IsoDateTime, due: Schema.Boolean })),
+  ),
   reportedAt: IsoDateTime,
 });
 export type ForkBotReport = typeof ForkBotReport.Type;
 
-/** A bot's report as stored: the status flattened to one line and cut to fit, counts read from items. */
+type ForkBotCounts = Pick<ForkBotReport, "asks" | "due" | "snoozes">;
+
+const awakeSnoozes = (report: ForkBotCounts, nowMs: number) =>
+  (report.snoozes ?? []).filter((snooze) => Date.parse(snooze.until) <= nowMs);
+
+/** The asks waiting on the user now: every decide but the ones still snoozed. */
+export function forkBotOpenAsks(report: ForkBotCounts, nowMs: number): number {
+  const snoozed = (report.snoozes?.length ?? 0) - awakeSnoozes(report, nowMs).length;
+  return Math.max(0, report.asks - snoozed);
+}
+
+/** Whether something the user can see now is due soon; a snoozed ask counts once it returns. */
+export function forkBotDueNow(report: ForkBotCounts, nowMs: number): boolean {
+  return report.due || awakeSnoozes(report, nowMs).some((snooze) => snooze.due);
+}
+
+const dueSoon = (item: ForkBotItem, nowMs: number) =>
+  item.due !== undefined && forkBotItemDueMs(item.due) - nowMs <= DUE_SOON_MS;
+
+/** What a report says about its items: snoozed asks are counted, and kept out of `due`. */
+function forkBotItemCounts(items: ReadonlyArray<ForkBotItem>, nowMs: number) {
+  const snoozed = items.filter((item) => isForkBotItemSnoozed(item, nowMs));
+  const owed = items.filter((item) => item.kind === "do").length;
+  return {
+    asks: items.filter((item) => item.kind === "decide").length,
+    ...(owed ? { owed } : {}),
+    due: items.some((item) => !isForkBotItemSnoozed(item, nowMs) && dueSoon(item, nowMs)),
+    ...(snoozed.length > 0
+      ? {
+          snoozes: snoozed.map((item) => ({
+            until: item.snoozedUntil!,
+            due: dueSoon(item, nowMs),
+          })),
+        }
+      : {}),
+  };
+}
+
+/**
+ * A bot's report as stored: the status flattened to one line and cut to fit, counts read from
+ * items. A bot sends its whole queue every run, so a snooze follows its item by id from the
+ * `previous` report, whatever else the bot changed about it, and ends when the bot drops the item.
+ */
 export function forkBotReport(
   input: Pick<ForkBotReport, "asks" | "owed" | "status" | "due" | "items">,
   now: DateTime.Utc,
+  previous?: ForkBotReport | null,
 ): ForkBotReport {
   const line = Array.from(input.status.replace(/\s+/g, " ").trim());
-  const { items } = input;
   const nowMs = DateTime.toEpochMillis(now);
+  const snoozedUntil = new Map(
+    (previous?.items ?? []).flatMap((item) =>
+      isForkBotItemSnoozed(item, nowMs) ? [[item.id, item.snoozedUntil!] as const] : [],
+    ),
+  );
+  const items = input.items?.map(({ snoozedUntil: _sent, ...item }) => {
+    const until = item.kind === "decide" ? snoozedUntil.get(item.id) : undefined;
+    return until === undefined ? item : { ...item, snoozedUntil: until };
+  });
   const counts =
     items === undefined
-      ? { asks: input.asks, owed: input.owed, due: input.due }
-      : {
-          asks: items.filter((item) => item.kind === "decide").length,
-          owed: items.filter((item) => item.kind === "do").length,
-          due: items.some(
-            (item) => item.due !== undefined && forkBotItemDueMs(item.due) - nowMs <= DUE_SOON_MS,
-          ),
-        };
+      ? { asks: input.asks, ...(input.owed ? { owed: input.owed } : {}), due: input.due }
+      : forkBotItemCounts(items, nowMs);
   return {
-    asks: counts.asks,
-    ...(counts.owed ? { owed: counts.owed } : {}),
+    ...counts,
     status:
       line.length > FORK_BOT_STATUS_MAX_LENGTH
         ? `${line
@@ -224,10 +292,32 @@ export function forkBotReport(
             .join("")
             .trimEnd()}…`
         : line.join(""),
-    due: counts.due,
     ...(items === undefined ? {} : { items }),
     reportedAt: DateTime.formatIso(now),
   };
+}
+
+/**
+ * The report after the user snoozes one logged ask until a time, or wakes it with null. Only a
+ * decide the report holds can be snoozed, and a time already past wakes it.
+ */
+export function forkBotSnoozeItem(
+  report: ForkBotReport,
+  change: { readonly itemId: string; readonly snoozedUntil: string | null },
+  now: DateTime.Utc,
+): ForkBotReport {
+  if (!report.items?.some((item) => item.id === change.itemId && item.kind === "decide")) {
+    return report;
+  }
+  const nowMs = DateTime.toEpochMillis(now);
+  const items = report.items.map(({ snoozedUntil, ...item }) => {
+    const until = item.id === change.itemId ? (change.snoozedUntil ?? undefined) : snoozedUntil;
+    return until !== undefined && Date.parse(until) > nowMs
+      ? { ...item, snoozedUntil: until }
+      : item;
+  });
+  const { snoozes: _snoozes, owed: _owed, ...rest } = report;
+  return { ...rest, ...forkBotItemCounts(items, nowMs), items };
 }
 
 /** A report as every client's thread list carries it: the counts, never the queue's items. */

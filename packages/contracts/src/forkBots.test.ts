@@ -7,10 +7,14 @@ import {
   type ForkBotItem,
   ForkBotItems,
   ForkBotReportedItems,
+  forkBotDueNow,
   forkBotItemDueMs,
+  forkBotOpenAsks,
   isForkBotAskItem,
+  isForkBotItemSnoozed,
   forkBotReport,
   forkBotShellReport,
+  forkBotSnoozeItem,
 } from "./forkBots.ts";
 
 const NOW = DateTime.makeUnsafe("2026-12-03T12:00:00.000Z");
@@ -107,5 +111,89 @@ describe("decide items", () => {
       { id: "DO-1", kind: "do", summary: "Call Sam" },
     ]);
     expect(stored.filter(isForkBotAskItem).map((entry) => entry.id)).toEqual(["ADS-3"]);
+  });
+});
+
+describe("snoozing an ask", () => {
+  const WAKE = "2026-12-04T09:00:00.000Z";
+  const at = (iso: string) => Date.parse(iso);
+  const LATER = DateTime.makeUnsafe("2026-12-03T18:00:00.000Z");
+  const status = { asks: 0, due: false, status: "" };
+  const reported = forkBotReport(
+    { ...status, items: [item("A", "decide", "2026-12-04"), item("B", "decide"), item("C", "do")] },
+    NOW,
+  );
+  const snoozed = forkBotSnoozeItem(reported, { itemId: "A", snoozedUntil: WAKE }, NOW);
+  const snoozedIds = (report: typeof reported, nowMs: number) =>
+    (report.items ?? []).filter((entry) => isForkBotItemSnoozed(entry, nowMs)).map((e) => e.id);
+
+  it("hides the ask until its time, on every count a client reads, and brings it back after", () => {
+    expect(snoozedIds(snoozed, at("2026-12-03T12:00:00Z"))).toEqual(["A"]);
+    // The thread list carries no items, so the counts have to hold on the shell report alone.
+    const shell = forkBotShellReport(snoozed);
+    expect(shell).not.toHaveProperty("items");
+    expect(forkBotOpenAsks(shell, at("2026-12-03T12:00:00Z"))).toBe(1);
+    expect(forkBotDueNow(shell, at("2026-12-03T12:00:00Z"))).toBe(false);
+    expect(shell.owed).toBe(1);
+
+    expect(snoozedIds(snoozed, at(WAKE))).toEqual([]);
+    expect(forkBotOpenAsks(shell, at(WAKE))).toBe(2);
+    expect(forkBotDueNow(shell, at(WAKE))).toBe(true);
+  });
+
+  it("leaves the count alone before any snooze, and on a report stored without the field", () => {
+    expect(forkBotOpenAsks(reported, at("2026-12-03T12:00:00Z"))).toBe(2);
+    expect(forkBotDueNow(reported, at("2026-12-03T12:00:00Z"))).toBe(true);
+    expect(reported).not.toHaveProperty("snoozes");
+  });
+
+  it("follows its item through a bot's next report, even with a new question", () => {
+    const resent = forkBotReport(
+      {
+        ...status,
+        items: [
+          { ...item("A", "decide"), summary: "Asked another way" },
+          item("B", "decide"),
+          item("D", "decide"),
+        ],
+      },
+      LATER,
+      snoozed,
+    );
+    expect(snoozedIds(resent, DateTime.toEpochMillis(LATER))).toEqual(["A"]);
+    expect(resent.items?.[0]).toMatchObject({ summary: "Asked another way", snoozedUntil: WAKE });
+    expect(forkBotOpenAsks(resent, DateTime.toEpochMillis(LATER))).toBe(2);
+  });
+
+  it("ends when the bot drops the item, and does not come back with the id", () => {
+    const dropped = forkBotReport({ ...status, items: [item("B", "decide")] }, LATER, snoozed);
+    expect(dropped).not.toHaveProperty("snoozes");
+    const again = forkBotReport(
+      { ...status, items: [item("A", "decide"), item("B", "decide")] },
+      LATER,
+      dropped,
+    );
+    expect(forkBotOpenAsks(again, DateTime.toEpochMillis(LATER))).toBe(2);
+  });
+
+  it("is the user's to set: a report cannot snooze, and only a logged decide can be", () => {
+    const sent = forkBotReport(
+      { ...status, items: [{ ...item("A", "decide"), snoozedUntil: WAKE }] },
+      NOW,
+    );
+    expect(sent.items?.[0]).not.toHaveProperty("snoozedUntil");
+    expect(forkBotSnoozeItem(reported, { itemId: "C", snoozedUntil: WAKE }, NOW)).toBe(reported);
+    expect(forkBotSnoozeItem(reported, { itemId: "Z", snoozedUntil: WAKE }, NOW)).toBe(reported);
+  });
+
+  it("wakes early with null, and treats a time already past as awake", () => {
+    const woken = forkBotSnoozeItem(snoozed, { itemId: "A", snoozedUntil: null }, NOW);
+    expect(woken).toEqual(reported);
+    const past = forkBotSnoozeItem(
+      reported,
+      { itemId: "A", snoozedUntil: "2026-12-03T11:00:00.000Z" },
+      NOW,
+    );
+    expect(past).toEqual(reported);
   });
 });

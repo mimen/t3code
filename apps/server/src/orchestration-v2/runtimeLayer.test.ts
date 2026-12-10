@@ -13517,3 +13517,106 @@ it.layer(layerThreadProjectMoveTest)("moving a No project thread into a project"
     }),
   );
 });
+
+// fork: bots
+it.layer(layerTest)("snoozing a bot's logged ask", (it) => {
+  it.effect("keeps the snooze through a rebuild and a re-send, and ends it with the item", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const maintenance = yield* ProjectionReplay.ProjectionReplay;
+      const threadId = ThreadId.make("bot-snooze-thread");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("bot-snooze-create"),
+        threadId,
+        projectId: ProjectId.make("bot-snooze-project"),
+        title: "Label manager",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("bot-snooze-set"),
+        threadId,
+        botId: "label-manager",
+      });
+      const ask = (id: string, question: string) => ({
+        id,
+        kind: "decide" as const,
+        summary: id,
+        question,
+        context: "A demo came in.",
+        options: [
+          { label: "Sign", description: "Sign it" },
+          { label: "Pass", description: "Pass on it" },
+        ],
+      });
+      const report = (step: string, items: ReadonlyArray<ReturnType<typeof ask>>) =>
+        orchestrator.dispatch({
+          type: "thread.bot.report",
+          commandId: CommandId.make(`bot-snooze-report-${step}`),
+          threadId,
+          asks: 0,
+          status: "Demos to hear",
+          due: false,
+          items,
+        });
+      const snooze = (step: string, itemId: string, snoozedUntil: string | null) =>
+        orchestrator.dispatch({
+          type: "thread.bot.item.snooze",
+          commandId: CommandId.make(`bot-snooze-item-${step}`),
+          threadId,
+          itemId,
+          snoozedUntil,
+        });
+      const state = Effect.gen(function* () {
+        const shell = (yield* orchestrator.getThreadShell(threadId))?.botReport;
+        const stored = (yield* orchestrator.getThreadProjection(threadId)).thread.botReport;
+        return {
+          asks: shell?.asks,
+          wakes: shell?.snoozes?.map((entry) => entry.until) ?? [],
+          queued: (stored?.items ?? []).map((entry) => [entry.id, entry.snoozedUntil ?? null]),
+        };
+      });
+
+      const wake = DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 3 }));
+      yield* report("first", [ask("DEMO-1", "Sign Night Drive?"), ask("DEMO-2", "Sign Low Tide?")]);
+      const reportedAt = (yield* orchestrator.getThreadShell(threadId))?.botReport?.reportedAt;
+      yield* snooze("set", "DEMO-1", wake);
+      const snoozed = {
+        asks: 2,
+        wakes: [wake],
+        queued: [
+          ["DEMO-1", wake],
+          ["DEMO-2", null],
+        ],
+      };
+      assert.deepEqual(yield* state, snoozed);
+      // Snoozing is the user's act, not a report: the bot's report time stays put.
+      assert.equal(
+        (yield* orchestrator.getThreadShell(threadId))?.botReport?.reportedAt,
+        reportedAt,
+      );
+
+      // A restart reads the same state back from the event log.
+      assert.isTrue((yield* maintenance.rebuild).valid);
+      assert.deepEqual(yield* state, snoozed);
+
+      // The bot's next run sends its whole queue again, with DEMO-1 asked another way.
+      yield* report("resend", [ask("DEMO-1", "Sign Night Drive v2?"), ask("DEMO-2", "Sign it?")]);
+      assert.deepEqual(yield* state, snoozed);
+
+      yield* snooze("wake", "DEMO-1", null);
+      assert.deepEqual((yield* state).wakes, []);
+
+      yield* snooze("again", "DEMO-1", wake);
+      yield* report("dropped", [ask("DEMO-2", "Sign Low Tide?")]);
+      assert.deepEqual(yield* state, { asks: 1, wakes: [], queued: [["DEMO-2", null]] });
+    }),
+  );
+});
