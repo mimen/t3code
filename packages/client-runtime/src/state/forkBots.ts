@@ -11,7 +11,7 @@ export function createForkBotsEnvironmentAtoms<R, E>(
   botIdsKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
   /** Changes whenever a bot thread reports, is archived, or is settled, so the queue refetches. */
   botReportsKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
-  /** Changes whenever a bot thread's open picker changes, so new pickers stream into the view. */
+  /** Changes when a bot thread opens a picker or a run starts or ends, so pickers and drafts stream in. */
   botPickersKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
 ) {
   const refreshKeyAtom = Atom.family((environmentId: EnvironmentId) =>

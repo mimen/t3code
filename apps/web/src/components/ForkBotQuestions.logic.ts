@@ -18,6 +18,13 @@ interface PickerSource extends CardSource {
   readonly questions: ReadonlyArray<{ readonly header: string; readonly question: string }>;
 }
 
+/** An open Comma draft a bot wrote, which goes out or not with the card it sits on. */
+interface DraftSource extends CardSource {
+  readonly turnItemId: string;
+  readonly createdAt: string;
+  readonly text: string;
+}
+
 /** A queue item a bot reported, with its thread. */
 export interface ForkBotLoggedItem extends CardSource {
   readonly item: ForkBotItem;
@@ -26,17 +33,20 @@ export interface ForkBotLoggedItem extends CardSource {
 /** A logged decide the user can answer here, because it carries its question and options. */
 export type ForkBotLoggedAsk<I extends ForkBotLoggedItem> = I & { readonly item: ForkBotAskItem };
 
-export type ForkBotCard<P extends PickerSource, I extends ForkBotLoggedItem> =
-  | (P & {
-      readonly kind: "picker";
-      readonly due: number | null;
-      readonly followUpTo: string | null;
-    })
-  | (ForkBotLoggedAsk<I> & {
-      readonly kind: "item";
-      readonly due: number | null;
-      readonly followUpTo: string | null;
-    });
+interface CardExtras<D extends DraftSource> {
+  readonly due: number | null;
+  readonly followUpTo: string | null;
+  readonly drafts: readonly D[];
+}
+
+export type ForkBotCard<
+  P extends PickerSource,
+  I extends ForkBotLoggedItem,
+  D extends DraftSource,
+> =
+  | (P & { readonly kind: "picker" } & CardExtras<D>)
+  | (ForkBotLoggedAsk<I> & { readonly kind: "item" } & CardExtras<D>)
+  | (D & { readonly kind: "draft" } & CardExtras<D>);
 
 const key = (environmentId: string, id: string) => `${environmentId}\n${id}`;
 
@@ -51,14 +61,18 @@ export function pickerNamesItem(picker: PickerSource, id: string): boolean {
 }
 
 /**
- * Cards grouped by bot: one per open picker and per logged ask no picker names yet. Cards with a
- * due date come first, soonest first; then follow-ups to answers given in this view; then the rest
- * in sidebar order. A bot's group sits where its first card would. Decides logged without a
- * question are only counted, in `olderAsks`, and `do` items stay out.
+ * Cards grouped by bot thread: one per open picker, unnamed logged ask, and draft no later picker
+ * takes. Due cards first, then follow-ups to answers given here, then sidebar order. Unquestioned
+ * decides are only counted, in `olderAsks`, and `do` items stay out.
  */
-export function buildForkBotCards<P extends PickerSource, I extends ForkBotLoggedItem>(
+export function buildForkBotCards<
+  P extends PickerSource,
+  I extends ForkBotLoggedItem,
+  D extends DraftSource,
+>(
   pickers: readonly P[],
   items: readonly I[],
+  drafts: readonly D[],
   input: {
     /** Bot threads keyed `environmentId\nthreadId`, in sidebar order. */
     readonly sidebarOrder: readonly string[];
@@ -80,6 +94,19 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
       !namedByPicker(entry),
   );
 
+  const pickerOf = (draft: D) => {
+    const after = pickers.filter(
+      (picker) =>
+        sameThread(picker, draft) && Date.parse(picker.createdAt) >= Date.parse(draft.createdAt),
+    );
+    return after.toSorted((left, right) => left.createdAt.localeCompare(right.createdAt))[0];
+  };
+  const draftsOf = new Map<P | undefined, D[]>();
+  for (const draft of drafts) {
+    const picker = pickerOf(draft);
+    draftsOf.set(picker, [...(draftsOf.get(picker) ?? []), draft]);
+  }
+
   const pickerCards = pickers.map((picker) => {
     const dues = items.flatMap((entry) =>
       sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id)
@@ -91,8 +118,16 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
       kind: "picker" as const,
       due: dues.length > 0 ? Math.min(...dues) : null,
       followUpTo: followUpTo(picker),
+      drafts: draftsOf.get(picker) ?? [],
     };
   });
+  const draftCards = (draftsOf.get(undefined) ?? []).map((draft) => ({
+    ...draft,
+    kind: "draft" as const,
+    due: null,
+    followUpTo: followUpTo(draft),
+    drafts: [draft],
+  }));
   const itemCards = open.flatMap((entry) =>
     isForkBotAskItem(entry.item)
       ? [
@@ -101,13 +136,14 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
             kind: "item" as const,
             due: dueOf(entry.item),
             followUpTo: followUpTo(entry),
+            drafts: [],
           },
         ]
       : [],
   );
 
   const position = new Map(input.sidebarOrder.map((threadKey, index) => [threadKey, index]));
-  const sorted = [...pickerCards, ...itemCards]
+  const sorted = [...pickerCards, ...itemCards, ...draftCards]
     .map((card) => ({
       card,
       tier: card.due !== null ? 0 : card.followUpTo !== null ? 1 : 2,
@@ -121,10 +157,10 @@ export function buildForkBotCards<P extends PickerSource, I extends ForkBotLogge
         (left.tier === 1 ? 0 : left.position - right.position) ||
         left.createdAt.localeCompare(right.createdAt),
     )
-    .map(({ card }) => card as ForkBotCard<P, I>);
+    .map(({ card }) => card as ForkBotCard<P, I, D>);
 
   // Each bot thread's cards in a group, placed where its first card sorts.
-  const groups = new Map<string, Array<ForkBotCard<P, I>>>();
+  const groups = new Map<string, Array<ForkBotCard<P, I, D>>>();
   for (const card of sorted) {
     const threadKey = key(card.environmentId, card.threadId);
     groups.set(threadKey, [...(groups.get(threadKey) ?? []), card]);
@@ -237,13 +273,18 @@ export const useForkBotQuestionsSession = create<{
   readonly answeredItems: ReadonlySet<string>;
   /** Logged asks answered and waiting in a batch to go out, already off the page. */
   readonly sendingItems: ReadonlySet<string>;
-  /** Send failures, by request or item key. */
+  readonly answeredDrafts: ReadonlySet<string>;
+  /** The user's edits and Send or Don't send pick, by draft key, kept while a card is away. */
+  readonly draftChoices: ReadonlyMap<string, ForkBotDraftChoice & { readonly base: string }>;
+  /** Send failures, by request, item, or draft key. */
   readonly errors: ReadonlyMap<string, string>;
 }>(() => ({
   answeredBots: new Map(),
   answeredRequests: new Set(),
   answeredItems: new Set(),
   sendingItems: new Set(),
+  answeredDrafts: new Set(),
+  draftChoices: new Map(),
   errors: new Map(),
 }));
 
@@ -326,3 +367,56 @@ export const forkBotRequestKey = (question: {
 /** Includes the question, so a bot that asks again under the same id gets a fresh card. */
 export const forkBotItemKey = (entry: ForkBotLoggedItem) =>
   [entry.environmentId, entry.threadId, entry.item.id, entry.item.question ?? ""].join("\n");
+
+export const forkBotDraftKey = (draft: {
+  readonly environmentId: string;
+  readonly turnItemId: string;
+}) => key(draft.environmentId, draft.turnItemId);
+
+export interface ForkBotDraftChoice {
+  readonly text: string;
+  /** `null` until the user picks Send or Don't send. */
+  readonly send: boolean | null;
+}
+
+/** The user's choice for a draft; a new text from Comma starts it over. */
+export function forkBotDraftChoice(
+  choices: ReadonlyMap<string, ForkBotDraftChoice & { readonly base: string }>,
+  draft: DraftSource,
+): ForkBotDraftChoice {
+  const stored = choices.get(forkBotDraftKey(draft));
+  return stored !== undefined && stored.base === draft.text
+    ? stored
+    : { text: draft.text, send: null };
+}
+
+export function setForkBotDraftChoice(draft: DraftSource, change: Partial<ForkBotDraftChoice>) {
+  useForkBotQuestionsSession.setState((state) => ({
+    draftChoices: new Map(state.draftChoices).set(forkBotDraftKey(draft), {
+      ...forkBotDraftChoice(state.draftChoices, draft),
+      ...change,
+      base: draft.text,
+    }),
+  }));
+}
+
+/** Takes a card's drafts off the page as they go out. */
+export function markForkBotDraftsSubmitted(drafts: readonly DraftSource[], cardKey: string) {
+  useForkBotQuestionsSession.setState((state) => ({
+    answeredDrafts: new Set([...state.answeredDrafts, ...drafts.map(forkBotDraftKey)]),
+    errors: withoutKey(state.errors, cardKey),
+  }));
+}
+
+/** Hands back the drafts that did not go out, with the error on their card. */
+export function returnForkBotDrafts(
+  drafts: readonly DraftSource[],
+  cardKey: string,
+  error: string,
+) {
+  const returned = new Set(drafts.map(forkBotDraftKey));
+  useForkBotQuestionsSession.setState((state) => ({
+    answeredDrafts: new Set([...state.answeredDrafts].filter((draft) => !returned.has(draft))),
+    errors: new Map(state.errors).set(cardKey, error),
+  }));
+}

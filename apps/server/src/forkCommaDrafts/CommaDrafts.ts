@@ -241,8 +241,11 @@ export const make = Effect.fn("CommaDrafts.make")(function* (
     draftStatus,
   });
 
-  /** The run the user is driving right now, or undefined for a scheduled, bot, or delegated run. */
-  const userRun = Effect.fn("CommaDrafts.userRun")(function* (threadId: ThreadId) {
+  /**
+   * The run a card goes on: any active run of a bot thread, whose cards the Bot questions page
+   * shows, or else the run the user is driving. Undefined for another scheduled or delegated run.
+   */
+  const cardRun = Effect.fn("CommaDrafts.cardRun")(function* (threadId: ThreadId) {
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     const runId = shell?.activeRunId ?? null;
     if (runId === null) return undefined;
@@ -251,6 +254,7 @@ export const make = Effect.fn("CommaDrafts.make")(function* (
       .pipe(Effect.orElseSucceed(() => undefined));
     const run = records?.runs.find((candidate) => candidate.id === runId);
     if (run === undefined || run.rootNodeId === null) return undefined;
+    if (shell?.botId) return { threadId, runId: run.id, nodeId: run.rootNodeId };
     const { messages } = yield* threads
       .getThreadRecords(threadId, ["messages"], { messageIds: [run.userMessageId] })
       .pipe(Effect.orElseSucceed(() => ({ messages: [] })));
@@ -295,7 +299,7 @@ export const make = Effect.fn("CommaDrafts.make")(function* (
       },
       decodePrepare,
     );
-    const target = caller.threadId === undefined ? undefined : yield* userRun(caller.threadId);
+    const target = caller.threadId === undefined ? undefined : yield* cardRun(caller.threadId);
     if (target !== undefined) {
       // Comma keeps one agent draft per conversation, so this one replaced any earlier card's.
       for (const earlier of yield* loadCards(target.threadId)) {
