@@ -104,6 +104,63 @@ it.describe("parseBotFile", () => {
   });
 });
 
+it.layer(NodeServices.layer)("resolveRelativeMarkdownLinks", (it) => {
+  it.effect("resolves relative paths, fragments, spaces, and titles against baseDir", () =>
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const root = path.resolve("/repo/ClaudeConfig");
+      const baseDir = path.join(root, "t3-bots");
+      const input = [
+        "Read [AUF](../modes/auf/MODE.md) and [`t3code.md`](../references/t3code.md#traps).",
+        'See [Scheduler](./scheduler.md "cadence") and [Fleet](bot-doctor/fleet.tsv).',
+        "Spaces: [Life](../../Life%20Domains.md#music) and [Notes](<../../Meeting Notes/sync.md>).",
+      ].join("\n");
+      assert.equal(
+        ForkBots.resolveRelativeMarkdownLinks(input, baseDir, path),
+        [
+          `Read [AUF](${path.join(root, "modes/auf/MODE.md")}) and [\`t3code.md\`](${path.join(root, "references/t3code.md")}#traps).`,
+          `See [Scheduler](${path.join(baseDir, "scheduler.md")} "cadence") and [Fleet](${path.join(baseDir, "bot-doctor/fleet.tsv")}).`,
+          `Spaces: [Life](<${path.resolve(baseDir, "../../Life Domains.md")}#music>) and [Notes](<${path.resolve(baseDir, "../../Meeting Notes/sync.md")}>).`,
+        ].join("\n"),
+      );
+    }),
+  );
+
+  it.effect(
+    "leaves absolute paths, schemes, anchors, code spans, fences, and non-link prose alone",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const baseDir = path.resolve("/repo/ClaudeConfig/t3-bots");
+        const input = [
+          "Keep [abs](/abs/a.md), [home](~/vault/a.md), [anchor](#top), [web](https://example.com), [thread](t3-thread://v2/e/t).",
+          "Keep inline `[code](../skip.md)` and prose [1](see note above) and [escaped\\](../skip.md).",
+          "```md",
+          "[fenced](../skip.md)",
+          "```",
+          "~~~",
+          "[tilde](../skip.md)",
+          "~~~",
+          "After fence: [live](../modes/auf/MODE.md).",
+        ].join("\n");
+        assert.equal(
+          ForkBots.resolveRelativeMarkdownLinks(input, baseDir, path),
+          [
+            "Keep [abs](/abs/a.md), [home](~/vault/a.md), [anchor](#top), [web](https://example.com), [thread](t3-thread://v2/e/t).",
+            "Keep inline `[code](../skip.md)` and prose [1](see note above) and [escaped\\](../skip.md).",
+            "```md",
+            "[fenced](../skip.md)",
+            "```",
+            "~~~",
+            "[tilde](../skip.md)",
+            "~~~",
+            `After fence: [live](${path.resolve(baseDir, "../modes/auf/MODE.md")}).`,
+          ].join("\n"),
+        );
+      }),
+  );
+});
+
 it.layer(NodeServices.layer)("ForkBots", (it) => {
   it.effect("lists only .md files whose stem is a bot id, named from frontmatter or stem", () =>
     Effect.gen(function* () {
@@ -187,6 +244,37 @@ it.layer(NodeServices.layer)("ForkBots", (it) => {
         ),
       );
     }),
+  );
+
+  it.effect(
+    "resolves relative links in readBrief, readCharter (from _fleet), and list bot graph links",
+    () =>
+      Effect.gen(function* () {
+        const { dir, path } = yield* botsDirectory;
+        const fs = yield* FileSystem.FileSystem;
+        yield* fs.writeFileString(
+          path.join(dir, "plain.md"),
+          "Handoff to [Needs you](needs-you.md) per [AUF](../modes/auf/MODE.md#intake).",
+        );
+        yield* fs.makeDirectory(path.join(dir, "_fleet"));
+        yield* fs.writeFileString(
+          path.join(dir, "_fleet", "charter.md"),
+          "Read [drafts](../../modes/messaging/references/imessage.md#drafts) and [local](charter-local.md).",
+        );
+        yield* Effect.gen(function* () {
+          const bots = yield* ForkBots.ForkBots;
+          assert.equal(
+            yield* bots.readBrief("plain"),
+            `Handoff to [Needs you](${path.join(dir, "needs-you.md")}) per [AUF](${path.resolve(dir, "../modes/auf/MODE.md")}#intake).`,
+          );
+          assert.equal(
+            yield* bots.readCharter,
+            `Read [drafts](${path.resolve(dir, "_fleet", "../../modes/messaging/references/imessage.md")}#drafts) and [local](${path.join(dir, "_fleet", "charter-local.md")}).`,
+          );
+          const listed = (yield* bots.list).bots.find((bot) => bot.id === "plain");
+          assert.deepEqual(listed?.links, ["needs-you"]);
+        }).pipe(withBots(dir));
+      }),
   );
 });
 

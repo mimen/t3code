@@ -17,7 +17,267 @@ import { CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES } from "../provider/CodexDevel
 import * as ServerSettings from "../serverSettings.ts";
 
 const FRONTMATTER_PATTERN = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
+const URI_SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
+const FENCE_OPEN_PATTERN = /^\s*(`{3,}|~{3,})(.*)$/;
 const isForkBotId = Schema.is(ForkBotId);
+
+function isEscaped(text: string, index: number): boolean {
+  let backslashes = 0;
+  for (let i = index - 1; i >= 0 && text[i] === "\\"; i -= 1) {
+    backslashes += 1;
+  }
+  return backslashes % 2 === 1;
+}
+
+function isRelativeLinkTarget(target: string): boolean {
+  if (target === "" || target.startsWith("#") || target.startsWith("?")) return false;
+  if (target.startsWith("/") || target.startsWith("\\")) return false;
+  if (target === "~" || target.startsWith("~/") || target.startsWith("~\\")) return false;
+  return !URI_SCHEME_PATTERN.test(target);
+}
+
+function decodePathPart(pathPart: string): string {
+  try {
+    return decodeURI(pathPart);
+  } catch {
+    return pathPart;
+  }
+}
+
+function findInlineCodeClose(line: string, start: number, tickCount: number): number {
+  let i = start;
+  while (i < line.length) {
+    if (line[i] === "`") {
+      let end = i;
+      while (end < line.length && line[end] === "`") end += 1;
+      if (end - i === tickCount) return end;
+      i = end;
+      continue;
+    }
+    i += 1;
+  }
+  return -1;
+}
+
+function findLinkEnd(
+  line: string,
+  start: number,
+): { readonly tail: string; readonly end: number } | null {
+  let i = start;
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+  if (line[i] === ")") {
+    return { tail: line.slice(start, i), end: i + 1 };
+  }
+  if (i === start) return null;
+  const opener = line[i];
+  const closer = opener === '"' ? '"' : opener === "'" ? "'" : opener === "(" ? ")" : null;
+  if (closer === null) return null;
+  i += 1;
+  while (i < line.length) {
+    const char = line[i];
+    if (char === "\\" && i + 1 < line.length) {
+      i += 2;
+      continue;
+    }
+    if (char === closer) {
+      i += 1;
+      while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+      if (line[i] === ")") {
+        return { tail: line.slice(start, i), end: i + 1 };
+      }
+      return null;
+    }
+    if (opener === "(" && char === "(") return null;
+    i += 1;
+  }
+  return null;
+}
+
+interface ParsedLinkDestination {
+  readonly leadingWs: string;
+  readonly rawDest: string;
+  readonly tail: string;
+  readonly end: number;
+}
+
+function parseLinkDestination(line: string, start: number): ParsedLinkDestination | null {
+  let i = start + 2;
+  while (i < line.length && (line[i] === " " || line[i] === "\t")) i += 1;
+  const leadingWs = line.slice(start + 2, i);
+  if (i >= line.length) return null;
+
+  if (line[i] === "<") {
+    const destStart = i + 1;
+    let j = destStart;
+    while (j < line.length) {
+      const char = line[j];
+      if (char === "\\" && j + 1 < line.length) {
+        j += 2;
+        continue;
+      }
+      if (char === "<") return null;
+      if (char === ">") {
+        const closed = findLinkEnd(line, j + 1);
+        if (closed === null) return null;
+        return {
+          leadingWs,
+          rawDest: line.slice(destStart, j),
+          tail: closed.tail,
+          end: closed.end,
+        };
+      }
+      j += 1;
+    }
+    return null;
+  }
+
+  const destStart = i;
+  let j = destStart;
+  let parenDepth = 0;
+  while (j < line.length) {
+    const char = line[j];
+    if (char === "\\" && j + 1 < line.length) {
+      j += 2;
+      continue;
+    }
+    if (char === "(") {
+      parenDepth += 1;
+      j += 1;
+      continue;
+    }
+    if (char === ")") {
+      if (parenDepth === 0) {
+        return {
+          leadingWs,
+          rawDest: line.slice(destStart, j),
+          tail: "",
+          end: j + 1,
+        };
+      }
+      parenDepth -= 1;
+      j += 1;
+      continue;
+    }
+    if (char === " " || char === "\t") {
+      if (parenDepth !== 0) return null;
+      const closed = findLinkEnd(line, j);
+      if (closed === null) return null;
+      return {
+        leadingWs,
+        rawDest: line.slice(destStart, j),
+        tail: closed.tail,
+        end: closed.end,
+      };
+    }
+    j += 1;
+  }
+  return null;
+}
+
+function resolveLinkTarget(
+  rawDest: string,
+  baseDir: string,
+  path: Pick<Path.Path, "resolve">,
+): string | null {
+  if (!isRelativeLinkTarget(rawDest)) return null;
+  const suffixIndex = rawDest.search(/[?#]/);
+  const pathPart = suffixIndex === -1 ? rawDest : rawDest.slice(0, suffixIndex);
+  if (pathPart === "") return null;
+  const suffix = suffixIndex === -1 ? "" : rawDest.slice(suffixIndex);
+  const decodedPath = decodePathPart(pathPart);
+  const resolved = path.resolve(baseDir, decodedPath);
+  const trailingSlash =
+    (decodedPath.endsWith("/") || decodedPath.endsWith("\\")) &&
+    !resolved.endsWith("/") &&
+    !resolved.endsWith("\\")
+      ? "/"
+      : "";
+  const target = `${resolved}${trailingSlash}${suffix}`;
+  if (/[\s()<>]/.test(target)) {
+    return `<${target.replace(/</g, "%3C").replace(/>/g, "%3E")}>`;
+  }
+  return target;
+}
+
+function resolveLineMarkdownLinks(
+  line: string,
+  baseDir: string,
+  path: Pick<Path.Path, "resolve">,
+): string {
+  if (!line.includes("](")) return line;
+  let out = "";
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] === "`" && !isEscaped(line, i)) {
+      let tickEnd = i;
+      while (tickEnd < line.length && line[tickEnd] === "`") tickEnd += 1;
+      const closeEnd = findInlineCodeClose(line, tickEnd, tickEnd - i);
+      if (closeEnd !== -1) {
+        out += line.slice(i, closeEnd);
+        i = closeEnd;
+        continue;
+      }
+      out += line.slice(i, tickEnd);
+      i = tickEnd;
+      continue;
+    }
+    if (line[i] === "]" && line[i + 1] === "(" && !isEscaped(line, i)) {
+      const parsed = parseLinkDestination(line, i);
+      if (parsed !== null) {
+        const resolved = resolveLinkTarget(parsed.rawDest, baseDir, path);
+        if (resolved !== null) {
+          out += `](${parsed.leadingWs}${resolved}${parsed.tail})`;
+          i = parsed.end;
+          continue;
+        }
+        out += line.slice(i, parsed.end);
+        i = parsed.end;
+        continue;
+      }
+    }
+    out += line[i]!;
+    i += 1;
+  }
+  return out;
+}
+
+/**
+ * Resolves relative Markdown link targets against `baseDir` so injected briefs and charters
+ * keep valid filesystem paths regardless of a thread's working directory.
+ */
+export function resolveRelativeMarkdownLinks(
+  markdown: string,
+  baseDir: string,
+  path: Pick<Path.Path, "resolve">,
+): string {
+  if (!markdown.includes("](")) return markdown;
+  const lines = markdown.split("\n");
+  let fence: { readonly char: "`" | "~"; readonly length: number } | null = null;
+  let changed = false;
+  const out = lines.map((line) => {
+    if (fence !== null) {
+      const trimmed = line.trim();
+      if (trimmed.length >= fence.length && [...trimmed].every((char) => char === fence!.char)) {
+        fence = null;
+      }
+      return line;
+    }
+    const open = FENCE_OPEN_PATTERN.exec(line);
+    if (open) {
+      const marker = open[1]!;
+      const info = open[2]!;
+      const char = marker[0] as "`" | "~";
+      if (!(char === "`" && info.includes("`"))) {
+        fence = { char, length: marker.length };
+        return line;
+      }
+    }
+    const next = resolveLineMarkdownLinks(line, baseDir, path);
+    if (next !== line) changed = true;
+    return next;
+  });
+  return changed ? out.join("\n") : markdown;
+}
 
 export interface ParsedBotFile {
   readonly name?: string;
@@ -143,7 +403,11 @@ const make = Effect.gen(function* () {
     const folder = path.basename(dir);
     const bots = files.map(({ id, file, parsed }): ForkBot => {
       const { name, icon, color, group, lead, brief } = parsed;
-      const links = forkBotLinks(brief, { folder, self: id, ids });
+      const links = forkBotLinks(resolveRelativeMarkdownLinks(brief, dir, path), {
+        folder,
+        self: id,
+        ids,
+      });
       return {
         id,
         name: name ?? id,
@@ -178,17 +442,18 @@ const make = Effect.gen(function* () {
       ),
     );
     const brief = contents === undefined ? "" : parseBotFile(contents).brief;
-    return brief === "" ? undefined : brief;
+    return brief === "" ? undefined : resolveRelativeMarkdownLinks(brief, dir, path);
   });
 
   const readCharter: ForkBotsShape["readCharter"] = Effect.gen(function* () {
     const dir = yield* directory;
     if (dir === null) return undefined;
-    const contents = yield* fileSystem
-      .readFileString(path.join(dir, FORK_BOT_CHARTER_PATH))
-      .pipe(Effect.option);
+    const charterFile = path.join(dir, FORK_BOT_CHARTER_PATH);
+    const contents = yield* fileSystem.readFileString(charterFile).pipe(Effect.option);
     const charter = contents._tag === "None" ? "" : parseBotFile(contents.value).brief;
-    return charter === "" ? undefined : charter;
+    return charter === ""
+      ? undefined
+      : resolveRelativeMarkdownLinks(charter, path.dirname(charterFile), path);
   });
 
   return ForkBots.of({ list, readBrief, readCharter });
