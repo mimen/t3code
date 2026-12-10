@@ -1,5 +1,10 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, type ForkBotQueueEntry, ThreadId } from "@t3tools/contracts";
+import {
+  type EnvironmentId,
+  type ForkBotQueueEntry,
+  isForkBotItemSnoozed,
+  ThreadId,
+} from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useLocale } from "gt-react";
 
@@ -25,6 +30,8 @@ const DUE_CLASS: Record<ForkBotQueueDueState, string> = {
 export function ForkBotQueue(props: { readonly environmentId: EnvironmentId | null }) {
   const gt = useGT();
   const queue = useForkBotQueue(props.environmentId);
+  // The minute tick is a UTC time with its `Z` cut off.
+  const nowMs = Date.parse(`${useNowMinute()}Z`);
   const { environmentId } = props;
   if (environmentId === null || queue.data === null) {
     return (
@@ -33,7 +40,10 @@ export function ForkBotQueue(props: { readonly environmentId: EnvironmentId | nu
       </p>
     );
   }
-  const entries = sortForkBotQueue(queue.data.entries);
+  // A snoozed ask is not waiting on the user until it returns; the questions page lists and wakes it.
+  const entries = sortForkBotQueue(
+    queue.data.entries.filter((entry) => !isForkBotItemSnoozed(entry.item, nowMs)),
+  );
   if (entries.length === 0) {
     return (
       <p className="px-4 py-3 text-xs text-muted-foreground">

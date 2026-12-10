@@ -7,18 +7,14 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
+import * as logic from "./Sidebar.forkBots.logic";
 import {
   type BotThread,
-  botAsks,
-  botAsksDue,
   botNotice,
   botOwed,
   botRowOwed,
   botReplied,
   forkBotSessionTargets,
-  resolveBotsSection,
-  botRowAsks,
-  botRowState,
   splitBotThreads,
 } from "./Sidebar.forkBots.logic";
 import { createSidebarSortingStrategy } from "./Sidebar.drag";
@@ -33,6 +29,19 @@ import {
 
 const environmentId = EnvironmentId.make("env");
 const completedAt = "2026-11-23T10:05:00.000Z";
+
+// Every case but the snooze ones reads the counts at one moment.
+const NOW = Date.parse("2026-11-23T12:00:00.000Z");
+type Counted = Parameters<typeof logic.botAsks>[0];
+const botAsks = (thread: Counted) => logic.botAsks(thread, NOW);
+const botAsksDue = (thread: Counted) => logic.botAsksDue(thread, NOW);
+const botRowState = (thread: BotThread) => logic.botRowState(thread, NOW);
+const botRowAsks = (state: logic.BotRowState, thread: Counted) =>
+  logic.botRowAsks(state, thread, NOW);
+const resolveBotsSection = <T extends BotThread>(
+  bots: readonly T[],
+  input: Omit<Parameters<typeof logic.resolveBotsSection<T>>[1], "nowMs">,
+) => logic.resolveBotsSection(bots, { ...input, nowMs: NOW });
 
 function bot(title: string, overrides: Partial<BotThread> = {}): BotThread {
   return {
@@ -87,6 +96,47 @@ const titles = (section: ReturnType<typeof resolveBotsSection<BotThread>>) =>
   section.rows.map(({ thread, dimmed }) => `${thread.title}${dimmed ? " (dim)" : ""}`);
 const all = [working, settled, failed, asks, quiet];
 const closed = { expanded: true, showAll: false, routeThreadKey: null };
+
+describe("snoozed asks", () => {
+  const wake = "2026-11-23T15:00:00.000Z";
+  const before = Date.parse("2026-11-23T14:59:00.000Z");
+  const after = Date.parse(wake);
+  // Two asks, one snoozed and due soon; the other is not due.
+  const snoozedOne = bot("Snoozed one", {
+    botReport: { ...report(2), snoozes: [{ until: wake, due: true }] },
+  });
+  const snoozedAll = bot("Snoozed all", {
+    botReport: { ...report(1), snoozes: [{ until: wake, due: false }] },
+  });
+
+  it("leave a row's count and due mark until their time, then count again", () => {
+    expect(logic.botAsks(snoozedOne, before)).toBe(1);
+    expect(logic.botAsksDue(snoozedOne, before)).toBe(false);
+    expect(logic.botAsks(snoozedOne, after)).toBe(2);
+    expect(logic.botAsksDue(snoozedOne, after)).toBe(true);
+  });
+
+  it("leave a bot with nothing else open quiet, off the needs-you count and its group's count", () => {
+    expect(logic.botRowState(snoozedAll, before)).toBe("quiet");
+    expect(logic.botRowState(snoozedAll, after)).toBe("asks");
+    const section = (nowMs: number) =>
+      logic.resolveBotsSection([snoozedOne, snoozedAll], {
+        expanded: true,
+        showAll: false,
+        routeThreadKey: null,
+        nowMs,
+        grouping: () => ({ group: "label" }),
+      });
+    const group = (nowMs: number) =>
+      section(nowMs).entries.flatMap((entry) =>
+        entry.kind === "group-header" ? [entry.group.asks] : [],
+      );
+    expect(section(before).needsYouCount).toBe(1);
+    expect(group(before)).toEqual([1]);
+    expect(section(after).needsYouCount).toBe(2);
+    expect(group(after)).toEqual([3]);
+  });
+});
 
 describe("botRowState", () => {
   it("shows one signal: asking, then failed, then running, then asks, else quiet", () => {

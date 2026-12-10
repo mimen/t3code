@@ -6,9 +6,14 @@ import {
   BOTS_MAP_NODE,
   botsMapEdgePath,
   botsMapNeighbors,
-  buildBotsMap,
+  buildBotsMap as buildBotsMapAt,
   layoutBotsMap,
 } from "./ForkBotsMap.logic";
+
+const buildBotsMap = <T extends BotThread>(
+  bots: ReadonlyArray<ForkBot>,
+  threads: ReadonlyArray<T>,
+) => buildBotsMapAt(bots, threads, Date.parse("2026-11-28T12:00:00.000Z"));
 
 const bot = (id: string, rest: Partial<ForkBot> = {}): ForkBot => ({
   id,
