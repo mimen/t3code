@@ -54,13 +54,22 @@ const useComma = (answers: Record<string, unknown>) => {
   return { calls, fetch };
 };
 
-const harness = (items: ReadonlyArray<OrchestrationV2TurnItem>, activeRunId: RunId | null) => {
+const harness = (
+  items: ReadonlyArray<OrchestrationV2TurnItem>,
+  activeRunId: RunId | null,
+  thread: { readonly botId?: string; readonly runs?: ReadonlyArray<unknown> } = {},
+) => {
   const dispatched: Array<OrchestrationV2ServerCommand> = [];
   const steered: Array<string> = [];
   const threads = Layer.mock(Threads.ThreadManagementService)({
-    getThreadRecords: () => Effect.succeed({ turnItems: items }) as never,
+    getThreadRecords: () =>
+      Effect.succeed({ turnItems: items, runs: thread.runs ?? [], messages: [] }) as never,
     getThreadShell: () =>
-      Effect.succeed({ projectId: ProjectId.make("project:1"), activeRunId }) as never,
+      Effect.succeed({
+        projectId: ProjectId.make("project:1"),
+        activeRunId,
+        botId: thread.botId ?? null,
+      }) as never,
     dispatch: (command) => Effect.sync(() => void dispatched.push(command)) as never,
     sendToThread: (input) => Effect.sync(() => void steered.push(input.text)) as never,
   });
@@ -195,4 +204,37 @@ it.effect("a sent card cannot be sent again", () => {
       .pipe(Effect.flip);
     expect(error.reason).toBe("not_open");
   }).pipe(Effect.provide(layer), Effect.provideService(FetchHttpClient.Fetch, comma.fetch));
+});
+
+it.effect("a bot thread's scheduled run gets a card, where another thread's does not", () => {
+  const comma = useComma({
+    prepare: {
+      conversationId: "conv1",
+      draftId: "draft1",
+      updatedAt: 100,
+      platform: "imessage",
+      recipient: { name: "Jordan Lee", address: "(415) 555-0142" },
+      attachments: [],
+      path: "/c/conv1",
+    },
+  });
+  const runId = RunId.make("run:1");
+  // No user message starts the run, as when a schedule wakes the thread.
+  const runs = [{ id: runId, rootNodeId: NodeId.make("node:1"), userMessageId: "message:1" }];
+  const bot = harness([], runId, { botId: "chief-of-staff", runs });
+  const plain = harness([], runId, { runs });
+  const prepare = CommaDrafts.CommaDrafts.use((drafts) =>
+    drafts.prepare({ to: "Jordan", text: "Running late" }, { threadId }),
+  );
+  return Effect.gen(function* () {
+    const onBot = yield* Effect.provide(prepare, bot.layer);
+    expect(onBot.card).toBe(true);
+    expect(records(bot.dispatched).map((record) => [record.runId, record.draftStatus])).toEqual([
+      [runId, "open"],
+    ]);
+
+    const onPlain = yield* Effect.provide(prepare, plain.layer);
+    expect(onPlain.card).toBe(false);
+    expect(records(plain.dispatched)).toEqual([]);
+  }).pipe(Effect.provideService(FetchHttpClient.Fetch, comma.fetch));
 });

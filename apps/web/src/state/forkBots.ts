@@ -13,6 +13,7 @@ import {
 import {
   type EnvironmentId,
   type ForkBot,
+  type ForkBotDraft,
   type ForkBotQuestion,
   type ForkBotQueueEntry,
   ForkBotsListResult,
@@ -71,14 +72,15 @@ const botReportsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
+// Run boundaries too, so a Comma draft a run wrote shows by the time that run ends.
 const botPickersKeyAtom = Atom.family((environmentId: EnvironmentId) =>
   Atom.make((get) =>
     get(environmentThreadShells.threadShellsAtom)
-      .filter(
+      .filter((thread) => thread.environmentId === environmentId && thread.botId)
+      .map(
         (thread) =>
-          thread.environmentId === environmentId && thread.botId && thread.hasPendingUserInput,
+          `${thread.id}:${thread.hasPendingUserInput ? (thread.pendingUserInputAt ?? "") : ""}:${thread.archivedAt ?? ""}:${thread.latestRun?.runId ?? ""}:${thread.latestRun?.completedAt ?? ""}`,
       )
-      .map((thread) => `${thread.id}:${thread.pendingUserInputAt ?? ""}:${thread.archivedAt ?? ""}`)
       .toSorted()
       .join(","),
   ),
@@ -115,20 +117,21 @@ const botQuestionsAtom = Atom.family((environmentIds: string) =>
   Atom.make((get) => {
     let pending = false;
     const questions: Array<ForkBotQuestion & { readonly environmentId: EnvironmentId }> = [];
+    const drafts: Array<ForkBotDraft & { readonly environmentId: EnvironmentId }> = [];
     const items: Array<ForkBotQueueEntry & { readonly environmentId: EnvironmentId }> = [];
     for (const id of environmentIds.split(",").filter(Boolean)) {
       const environmentId = id as EnvironmentId;
       const result = get(forkBotsEnvironment.questions({ environmentId, input: {} }));
       pending ||= result._tag === "Initial";
-      for (const question of AsyncResult.getOrElse(result, () => null)?.questions ?? []) {
-        questions.push({ ...question, environmentId });
-      }
+      const value = AsyncResult.getOrElse(result, () => null);
+      for (const question of value?.questions ?? []) questions.push({ ...question, environmentId });
+      for (const draft of value?.drafts ?? []) drafts.push({ ...draft, environmentId });
       const queue = get(forkBotsEnvironment.queue({ environmentId, input: {} }));
       for (const entry of AsyncResult.getOrElse(queue, () => null)?.entries ?? []) {
         items.push({ ...entry, environmentId });
       }
     }
-    return { pending, questions, items };
+    return { pending, questions, drafts, items };
   }),
 );
 
@@ -155,7 +158,12 @@ const botSidebarOrderAtom = Atom.make((get) => {
 
 const forkBotKey = (environmentId: string, id: string) => `${environmentId}\n${id}`;
 
-/** Every open picker on the bots' threads, every item their reports log, and sidebar order. */
+/** Reads the environment's pickers and drafts again, after a draft changed under the page. */
+export function refreshForkBotQuestions(environmentId: EnvironmentId) {
+  appAtomRegistry.refresh(forkBotsEnvironment.questions({ environmentId, input: {} }));
+}
+
+/** Every open picker and draft on the bots' threads, every item their reports log, and sidebar order. */
 export function useForkBotQuestions() {
   const data = useAtomValue(botQuestionsAtom(useAtomValue(botEnvironmentIdsAtom)));
   const sidebarOrder = useAtomValue(botSidebarOrderAtom);

@@ -51,9 +51,26 @@ const item = (
 
 const noSession = { sidebarOrder: [], answeredBots: new Map(), answeredItems: new Set<string>() };
 
+const draft = (threadId: string, turnItemId: string, createdAt: string) => ({
+  environmentId: "env",
+  botId: threadId,
+  threadId,
+  turnItemId,
+  createdAt,
+  text: "Running late",
+});
+
 const shape = (result: ReturnType<typeof buildForkBotCards>) =>
   result.groups.map((cards) =>
-    cards.map((card) => (card.kind === "picker" ? `picker:${card.botId}` : `item:${card.item.id}`)),
+    cards.map((card) => {
+      const label =
+        card.kind === "picker"
+          ? `picker:${card.botId}`
+          : card.kind === "item"
+            ? `item:${card.item.id}`
+            : "draft";
+      return [label, ...card.drafts.map((entry) => entry.turnItemId)].join("+");
+    }),
   );
 
 describe("buildForkBotCards", () => {
@@ -72,6 +89,7 @@ describe("buildForkBotCards", () => {
         item("quiet", "t-quiet", "Q-1", { due: "2026-12-09T12:00:00Z" }),
         item("first", "t-first", "F-2"),
       ],
+      [],
       {
         sidebarOrder: ["env\nt-first", "env\nt-follow", "env\nt-quiet", "env\nt-ads"],
         answeredBots: new Map([["env\nfollow", { header: "Venue" }]]),
@@ -94,6 +112,7 @@ describe("buildForkBotCards", () => {
         item("ads", "t-ads", "ADS-2", { legacy: true }),
         item("ads", "t-ads", "ADS-3", { kind: "do", due: "2026-12-01T12:00:00Z" }),
       ],
+      [],
       noSession,
     );
     expect(shape(result)).toEqual([["item:ADS-1"]]);
@@ -106,14 +125,38 @@ describe("buildForkBotCards", () => {
     const asked = buildForkBotCards(
       [picker("ads", "t-ads", "2026-12-05T02:00:00Z", "ADS-30 budget?")],
       [item("ads", "t-ads", "ADS-3"), answered],
+      [],
       { ...noSession, answeredItems },
     );
     expect(shape(asked)).toEqual([["item:ADS-3", "picker:ads"]]);
     expect(pickerNamesItem(picker("a", "t", "", "Decide ADS-3."), "ADS-3")).toBe(true);
 
     const followUp = { ...answered, item: { ...answered.item, question: "And the date?" } };
-    expect(shape(buildForkBotCards([], [followUp], { ...noSession, answeredItems }))).toEqual([
+    expect(shape(buildForkBotCards([], [followUp], [], { ...noSession, answeredItems }))).toEqual([
       ["item:ADS-4"],
+    ]);
+  });
+
+  it("puts a draft on the first picker its thread opened after it, or on a card of its own", () => {
+    const result = buildForkBotCards(
+      [
+        picker("ads", "t-ads", "2026-12-05T03:00:00Z"),
+        picker("ads", "t-ads", "2026-12-05T02:00:00Z"),
+        picker("cfo", "t-cfo", "2026-12-05T02:00:00Z"),
+      ],
+      [],
+      [
+        draft("t-ads", "d-before", "2026-12-05T01:00:00Z"),
+        draft("t-ads", "d-same", "2026-12-05T02:00:00Z"),
+        // After every ads picker, and the cfo picker is another thread's.
+        draft("t-ads", "d-after", "2026-12-05T04:00:00Z"),
+      ],
+      noSession,
+    );
+    expect(shape(result)).toEqual([
+      // Like an undated ask, the draft's own card leads its thread's pickers.
+      ["draft+d-after", "picker:ads+d-before+d-same", "picker:ads"],
+      ["picker:cfo"],
     ]);
   });
 });

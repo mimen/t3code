@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -18,6 +19,7 @@ import {
 import {
   AuthOrchestrationOperateScope,
   type EnvironmentId,
+  type ForkBotDraft,
   type ForkBotQueueEntry,
   type ForkBotQuestion,
   type OrchestrationV2UserInputQuestion,
@@ -25,7 +27,12 @@ import {
 } from "@t3tools/contracts";
 import { Link } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { ChevronRightIcon, CornerDownRightIcon } from "lucide-react";
+import {
+  ArrowUpRightIcon,
+  ChevronRightIcon,
+  CornerDownRightIcon,
+  PaperclipIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { isElectron } from "~/env";
@@ -33,25 +40,34 @@ import { m } from "../i18n/messages";
 import { usePendingUserInputAnswers } from "../questionAttachments";
 import { useThreadShell } from "../state/entities";
 import { useEnvironmentScope } from "../state/session";
-import { useForkBot, useForkBotQuestions } from "../state/forkBots";
+import { refreshForkBotQuestions, useForkBot, useForkBotQuestions } from "../state/forkBots";
+import { serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
 import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { cn, newMessageId } from "../lib/utils";
 import ChatMarkdown from "./ChatMarkdown";
+import { COMMA_DRAFT_ICON, commaDraftFailureMessage } from "./chat/CommaDraftCard";
 import { OptionRadio } from "./chat/ComposerPendingUserInputPanel";
 import {
   buildForkBotCards,
   createForkBotAnswerBatcher,
   type ForkBotCard,
   forkBotAskQuestion,
+  type ForkBotDraftChoice,
+  forkBotDraftChoice,
+  forkBotDraftKey,
   forkBotItemAnswer,
   forkBotItemKey,
   forkBotRequestKey,
   holdForkBotCardOrder,
+  markForkBotDraftsSubmitted,
   markForkBotItemSending,
   markForkBotQuestionAnswered,
   recommendedFirst,
+  returnForkBotDrafts,
+  setForkBotDraftChoice,
   settleForkBotItem,
   settleForkBotQuestion,
   useForkBotQuestionsSession,
@@ -70,9 +86,11 @@ import { WorkspacePageHeader } from "./WorkspacePageHeader";
 
 const NO_DRAFTS: Record<string, PendingUserInputDraftAnswer> = {};
 
+type Draft = ForkBotDraft & { readonly environmentId: EnvironmentId };
 type Card = ForkBotCard<
   ForkBotQuestion & { readonly environmentId: EnvironmentId },
-  ForkBotQueueEntry & { readonly environmentId: EnvironmentId }
+  ForkBotQueueEntry & { readonly environmentId: EnvironmentId },
+  Draft
 >;
 type ItemCard = Extract<Card, { readonly kind: "item" }>;
 
@@ -81,17 +99,22 @@ const ANSWER_BATCH_WINDOW_MS = 4_000;
 const queueItemAnswer = createForkBotAnswerBatcher(ANSWER_BATCH_WINDOW_MS);
 
 const cardKey = (card: Card) =>
-  card.kind === "picker" ? forkBotRequestKey(card) : forkBotItemKey(card);
+  card.kind === "picker"
+    ? forkBotRequestKey(card)
+    : card.kind === "item"
+      ? forkBotItemKey(card)
+      : forkBotDraftKey(card);
 
 /** Fork: one place to answer every bot's questions, live pickers and logged asks alike. */
 export function ForkBotQuestionsPage() {
   const gt = useGT();
-  const { pending, questions, items, sidebarOrder } = useForkBotQuestions();
-  const { answeredBots, answeredRequests, answeredItems, sendingItems } =
+  const { pending, questions, drafts, items, sidebarOrder } = useForkBotQuestions();
+  const { answeredBots, answeredRequests, answeredItems, sendingItems, answeredDrafts } =
     useForkBotQuestionsSession();
   const built = buildForkBotCards(
     questions.filter((question) => !answeredRequests.has(forkBotRequestKey(question))),
     items,
+    drafts.filter((draft) => !answeredDrafts.has(forkBotDraftKey(draft))),
     { sidebarOrder, answeredBots, answeredItems: new Set([...answeredItems, ...sendingItems]) },
   );
   const [shown, setShown] = useState<readonly string[]>([]);
@@ -168,20 +191,25 @@ function BotGroupHeader(props: { readonly card: Card }) {
 
 /**
  * Every card reads like the question picker: the bot's context, then each question with its
- * options and an Other box. A live picker answers through the request; a logged ask goes to the
- * bot thread as `<id>: <answer>`.
+ * options and an Other box, then any Comma drafts to send or not. A live picker answers through
+ * the request; a logged ask goes to the bot thread as `<id>: <answer>`.
  */
 function ForkBotQuestionCard(props: { readonly card: Card }) {
   const { card } = props;
   const gt = useGT();
   const threadRef = scopeThreadRef(card.environmentId, ThreadId.make(card.threadId));
   const thread = useThreadShell(threadRef);
-  const questions = card.kind === "picker" ? card.questions : [forkBotAskQuestion(card.item)];
-  const context = card.kind === "picker" ? card.context : [card.item.context];
+  const questions =
+    card.kind === "picker"
+      ? card.questions
+      : card.kind === "item"
+        ? [forkBotAskQuestion(card.item)]
+        : [];
+  const context = card.kind === "item" ? [card.item.context] : card.context;
   const draftKey = userInputDraftKey(
     card.environmentId,
     card.threadId,
-    card.kind === "picker" ? card.requestId : `bot-item:${forkBotItemKey(card)}`,
+    card.kind === "picker" ? card.requestId : `bot-item:${cardKey(card)}`,
   );
   const stored = usePendingUserInputAnswers((state) => state[draftKey] ?? NO_DRAFTS);
   const drafts = seedUserInputDraftAnswers(questions, stored);
@@ -191,13 +219,28 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
     reportFailure: false,
   });
   const startTurn = useOrchestrationCommand(threadEnvironment.startTurn, { reportFailure: false });
+  const actOnDraft = useAtomCommand(serverEnvironment.actOnCommaDraft, {
+    label: "act on comma draft",
+    reportFailure: false,
+  });
+  const canActOnDrafts = useAtomValue(
+    serverEnvironment.actOnCommaDraft.permissionAtom(card.environmentId),
+  );
   const error = useForkBotQuestionsSession((state) => state.errors.get(cardKey(card)) ?? null);
+  const draftChoices = useForkBotQuestionsSession((state) => state.draftChoices);
+  const choices = card.drafts.map((draft) => forkBotDraftChoice(draftChoices, draft));
   // An empty multi-select would send the bot a bare id, so a logged ask needs a pick or words.
   const ready =
-    answers !== null && (card.kind === "picker" || (answers[card.item.id]?.length ?? 0) > 0);
+    answers !== null &&
+    (card.kind !== "item" || (answers[card.item.id]?.length ?? 0) > 0) &&
+    choices.every((choice) => choice.send === false || (choice.send && choice.text.trim() !== ""));
   const answerable =
-    canOperate &&
-    (card.kind === "picker" ? card.responseCapability !== "not_resumable" : thread !== null);
+    (card.drafts.length === 0 || canActOnDrafts) &&
+    (card.kind === "picker"
+      ? canOperate && card.responseCapability !== "not_resumable"
+      : card.kind === "item"
+        ? canOperate && thread !== null
+        : true);
 
   const setDraft = (questionId: string, next: PendingUserInputDraftAnswer) =>
     usePendingUserInputAnswers.setState((state) => ({
@@ -207,6 +250,54 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
 
   const failureMessage = (result: Parameters<typeof squashAtomCommandFailure>[0]) =>
     thrownErrorMessage(squashAtomCommandFailure(result), m) ?? gt`Failed to send the answer.`;
+
+  /** Sends or discards one draft, or says why it did not go. */
+  const settleDraft = async (draft: Draft, choice: ForkBotDraftChoice) => {
+    const result = await actOnDraft({
+      environmentId: draft.environmentId,
+      input: {
+        threadId: draft.threadId,
+        turnItemId: draft.turnItemId,
+        action: choice.send
+          ? {
+              type: "send",
+              text: choice.text,
+              ...(draft.subject === undefined ? {} : { subject: draft.subject }),
+            }
+          : { type: "discard" },
+      },
+    });
+    const name = draft.recipientName;
+    if (result._tag !== "Success") {
+      return (
+        commaDraftFailureMessage(squashAtomCommandFailure(result)) ??
+        gt`Could not reach Comma. Try again.`
+      );
+    }
+    if (result.value.outcome === "changed") {
+      return gt`The draft to ${{ name }} was edited in Comma. Check the new text and submit again.`;
+    }
+    if (result.value.outcome === "gone") return gt`The draft to ${{ name }} is no longer in Comma.`;
+    return null;
+  };
+
+  /** Hides the card, settles its drafts one by one, then answers its picker if they all went. */
+  const submitWithDrafts = async (target: Exclude<Card, ItemCard>) => {
+    if (!ready) return;
+    const key = cardKey(target);
+    if (target.kind === "picker") markForkBotQuestionAnswered(target);
+    markForkBotDraftsSubmitted(target.drafts, key);
+    for (const [index, draft] of target.drafts.entries()) {
+      const failure = await settleDraft(draft, choices[index]!);
+      if (failure !== null) {
+        returnForkBotDrafts(target.drafts.slice(index), key, failure);
+        if (target.kind === "picker") settleForkBotQuestion(target, failure);
+        refreshForkBotQuestions(target.environmentId);
+        return;
+      }
+    }
+    if (target.kind === "picker") await submitPicker(target);
+  };
 
   const submitPicker = async (picker: Extract<Card, { readonly kind: "picker" }>) => {
     if (answers === null) return;
@@ -306,6 +397,14 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
           onChange={(next) => setDraft(question.id, next)}
         />
       ))}
+      {card.drafts.map((draft, index) => (
+        <DraftBlock
+          key={forkBotDraftKey(draft)}
+          draft={draft}
+          choice={choices[index]!}
+          disabled={!answerable}
+        />
+      ))}
       <footer className="flex flex-wrap items-center justify-end gap-2">
         {error === null ? null : (
           <p className="me-auto text-xs text-destructive-foreground">{error}</p>
@@ -319,11 +418,15 @@ function ForkBotQuestionCard(props: { readonly card: Card }) {
           size="sm"
           disabled={!answerable || !ready}
           onClick={() => {
-            if (card.kind === "picker") void submitPicker(card);
-            else submitItem(card);
+            if (card.kind === "item") submitItem(card);
+            else void submitWithDrafts(card);
           }}
         >
-          {questions.length > 1 ? gt`Submit answers` : gt`Submit answer`}
+          {questions.length === 0
+            ? gt`Submit`
+            : questions.length > 1
+              ? gt`Submit answers`
+              : gt`Submit answer`}
         </Button>
       </footer>
     </article>
@@ -402,10 +505,7 @@ function QuestionBlock(props: {
               onClick={() =>
                 props.onChange(togglePendingUserInputOptionSelection(question, draft, value))
               }
-              className={cn(
-                "flex w-full items-start gap-2.5 rounded-md px-1.5 py-2 text-start outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50",
-                selected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
-              )}
+              className={optionClassName(selected)}
             >
               <span className="pointer-events-none flex h-5 shrink-0 items-center">
                 {question.multiSelect ? (
@@ -437,6 +537,99 @@ function QuestionBlock(props: {
           rows={1}
         />
       )}
+    </fieldset>
+  );
+}
+
+const optionClassName = (selected: boolean) =>
+  cn(
+    "flex w-full items-start gap-2.5 rounded-md px-1.5 py-2 text-start outline-none transition-colors focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-50",
+    selected ? "text-foreground" : "text-foreground/70 hover:bg-muted/30",
+  );
+
+/** A Comma draft the bot wrote: its text to edit, and whether it goes out with the card. */
+function DraftBlock(props: {
+  readonly draft: Draft;
+  readonly choice: ForkBotDraftChoice;
+  readonly disabled: boolean;
+}) {
+  const { draft, choice } = props;
+  const gt = useGT();
+  const Icon = COMMA_DRAFT_ICON[draft.platform];
+  const name = draft.recipientName;
+  const options = [
+    { send: true, label: gt`Send` },
+    { send: false, label: gt`Don't send` },
+  ];
+  return (
+    <fieldset
+      data-testid="fork-bot-draft"
+      className="flex min-w-0 flex-col gap-1.5 border-t pt-3"
+      disabled={props.disabled}
+    >
+      <div className="flex min-w-0 items-center gap-2">
+        <Badge variant="outline" size="sm" className="shrink-0">
+          {gt`Draft`}
+        </Badge>
+        <Icon className="size-4 shrink-0" />
+        <span className="min-w-0 truncate text-sm font-medium">{name}</span>
+        {draft.recipientAddress !== "" && draft.recipientAddress !== name ? (
+          <span className="min-w-0 truncate text-xs text-muted-foreground tabular-nums">
+            {draft.recipientAddress}
+          </span>
+        ) : null}
+        <Button
+          size="xs"
+          variant="ghost-muted"
+          className="ms-auto shrink-0"
+          render={<a href={draft.url} target="_blank" rel="noopener noreferrer" />}
+        >
+          {gt`Open in Comma`}
+          <ArrowUpRightIcon aria-hidden />
+        </Button>
+      </div>
+      {draft.subject === undefined ? null : (
+        <p className="text-sm wrap-anywhere">
+          <span className="text-muted-foreground">{gt`Subject:`}</span> {draft.subject}
+        </p>
+      )}
+      <Textarea
+        aria-label={gt`Message to ${{ name }}`}
+        value={choice.text}
+        onChange={(event) => setForkBotDraftChoice(draft, { text: event.currentTarget.value })}
+      />
+      {draft.attachments.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {draft.attachments.map((file) => (
+            <span
+              key={file}
+              className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs text-muted-foreground"
+            >
+              <PaperclipIcon className="size-3" aria-hidden />
+              {file}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      <div className="-mx-1.5 flex flex-col">
+        {options.map((option) => {
+          const selected = choice.send === option.send;
+          return (
+            <button
+              key={String(option.send)}
+              type="button"
+              aria-pressed={selected}
+              onClick={() => setForkBotDraftChoice(draft, { send: option.send })}
+              className={optionClassName(selected)}
+            >
+              <span className="pointer-events-none flex h-5 shrink-0 items-center">
+                <OptionRadio checked={selected} />
+              </span>
+              <span className="text-sm font-medium">{option.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }

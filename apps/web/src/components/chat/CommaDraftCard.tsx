@@ -27,13 +27,13 @@ import { WorkLogRow } from "./WorkLog";
 
 type CommaDraftItem = Extract<OrchestrationV2TurnItem, { readonly type: "comma_draft" }>;
 
-const SERVICE_ICON: Record<ForkCommaDraftPlatform, Icon> = {
+export const COMMA_DRAFT_ICON: Record<ForkCommaDraftPlatform, Icon> = {
   imessage: IMessageIcon,
   gmail: GmailIcon,
   slack: SlackIcon,
 };
 
-function failureMessage(failure: unknown): string | null {
+export function commaDraftFailureMessage(failure: unknown): string | null {
   return typeof failure === "object" &&
     failure !== null &&
     "_tag" in failure &&
@@ -64,7 +64,7 @@ export function CommaDraftCard(props: {
   const [viewing, setViewing] = useState(false);
   // Two clicks can land before a render.
   const inFlight = useRef(false);
-  const Icon = SERVICE_ICON[item.platform];
+  const Icon = COMMA_DRAFT_ICON[item.platform];
 
   const run = async (action: ForkCommaDraftAction) => {
     if (inFlight.current) return;
@@ -84,7 +84,7 @@ export function CommaDraftCard(props: {
     }
     if (isAtomCommandInterrupted(result)) return;
     setError(
-      failureMessage(squashAtomCommandFailure(result)) ??
+      commaDraftFailureMessage(squashAtomCommandFailure(result)) ??
         m(msg("Could not reach Comma. Try again.")),
     );
   };
