@@ -614,6 +614,11 @@ export interface ProviderAdapterV2TurnInput {
   }>;
   /** fork: bots. The thread's bot brief, read fresh for this turn. */
   readonly botInstructions?: string;
+  /** The highest stored turn ordinal of a provider thread in an app thread, or 0. */
+  readonly readLatestProviderTurnOrdinal?: (input: {
+    readonly threadId: ThreadId;
+    readonly providerThreadId: ProviderThreadId;
+  }) => Effect.Effect<number>;
 }
 
 export type ProviderAdapterV2ResumeTurnInput = Omit<
