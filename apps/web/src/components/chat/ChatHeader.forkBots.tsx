@@ -43,11 +43,15 @@ export function BotBreadcrumb(props: { readonly threadRef: ScopedThreadRef }) {
   );
 }
 
-/** A thread a bot owns names that bot, linked to the bot's own thread. */
+/**
+ * A thread a bot owns names that bot, linked to the bot's own thread. A bot thread is skipped: its
+ * owner is only whoever launched it, which the sidebar ignores too.
+ */
 export function OwnerBotBreadcrumb(props: { readonly threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const navigate = useNavigate();
-  const ownerId = useThreadShell(props.threadRef)?.ownerBotThreadId ?? null;
+  const shell = useThreadShell(props.threadRef);
+  const ownerId = shell?.botId ? null : (shell?.ownerBotThreadId ?? null);
   const ownerRef = ownerId === null ? null : scopeThreadRef(props.threadRef.environmentId, ownerId);
   const owner = useThreadShell(ownerRef);
   const bot = useForkBot(props.threadRef.environmentId, owner?.botId ?? null);
