@@ -78,6 +78,7 @@ import {
   settleForkBotQuestion,
   useForkBotQuestionsSession,
 } from "./ForkBotQuestions.logic";
+import { ForkBotQuestionsFilePane, useForkBotQuestionsPanel } from "./ForkBotQuestionsFilePane";
 import { ForkBotIcon } from "./Sidebar.forkBots";
 import { pickSnoozePreset, resolveSnoozePresets, snoozeWakeLabel } from "./Sidebar.snooze";
 import { Badge } from "./ui/badge";
@@ -144,8 +145,13 @@ export function ForkBotQuestionsPage() {
   }
   const { olderAsks, snoozed } = built;
   const cardCount = groups.reduce((sum, cards) => sum + cards.length, 0);
+  const panelThread = useForkBotQuestionsPanel(
+    groups.map((cards) =>
+      scopeThreadRef(cards[0]!.environmentId, ThreadId.make(cards[0]!.threadId)),
+    ),
+  );
   return (
-    <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+    <SidebarInset className="relative h-dvh min-h-0 flex-row overflow-hidden overscroll-y-none">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-background">
         <WorkspacePageHeader electron={isElectron} className="border-b">
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{gt`Bot questions`}</h1>
@@ -181,6 +187,7 @@ export function ForkBotQuestionsPage() {
           </WorkspacePageContainer>
         </ScrollArea>
       </div>
+      {panelThread === null ? null : <ForkBotQuestionsFilePane thread={panelThread} />}
     </SidebarInset>
   );
 }
