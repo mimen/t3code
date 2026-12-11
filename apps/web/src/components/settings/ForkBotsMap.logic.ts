@@ -1,7 +1,12 @@
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import type { ForkBot } from "@t3tools/contracts";
 
-import { type BotThread, botAsks, botAsksDue, botOwed } from "../Sidebar.forkBots.logic";
+import {
+  type BotThread,
+  botAsks,
+  botAsksDue,
+  botOwed,
+} from "@t3tools/client-runtime/state/fork-bots-section";
 import type { FleetRect } from "./environmentsMap.logic";
 
 export interface BotsMapNode<T> {

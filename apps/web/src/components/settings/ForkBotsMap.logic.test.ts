@@ -1,7 +1,7 @@
 import { EnvironmentId, type ForkBot, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import type { BotThread } from "../Sidebar.forkBots.logic";
+import type { BotThread } from "@t3tools/client-runtime/state/fork-bots-section";
 import {
   BOTS_MAP_NODE,
   botsMapEdgePath,

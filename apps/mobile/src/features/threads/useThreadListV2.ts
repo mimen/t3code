@@ -31,6 +31,7 @@ import {
 } from "./threadListV2";
 import { computeThreadMoveAvailability } from "./threadOrder";
 import { splitLaterShelf, useLaterShelfExpanded } from "./forkLaterShelf"; // fork: later-shelf
+import { useForkBotsSection } from "./forkBotsListItem"; // fork: bots
 
 /**
  * Screens' select handlers read the content-only key set; a fresh one per list rebuild gave
@@ -193,7 +194,14 @@ export function useThreadListV2(input: {
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
-  const { threads, workingShelfEnabled, projectFolders = null } = input;
+  const { workingShelfEnabled, projectFolders = null } = input;
+  const forkBots = useForkBotsSection({
+    threads: input.threads,
+    searchQuery: input.searchQuery,
+    environmentId: input.environmentId,
+    projectFiltered: input.projectRefs != null,
+  }); // fork: bots
+  const threads = forkBots.listThreads; // fork: bots
   const activeReorderDisabled = workingShelfEnabled || projectFolders !== null;
   const laterShelfExpanded = useLaterShelfExpanded(); // fork: later-shelf
   const layoutTime = useMemo(
@@ -446,7 +454,11 @@ export function useThreadListV2(input: {
       }),
     [items, input.snoozedShelfExpanded, laterShelfExpanded, input.selectedThreadKey],
   ); // fork: later-shelf
-  return { layout, items: laterItems, contentOnlyThreadKeys, olderSettledShelf }; // fork: later-shelf
+  const listItems = useMemo(
+    () => (forkBots.item === null ? laterItems : [forkBots.item, ...laterItems]),
+    [forkBots.item, laterItems],
+  ); // fork: bots
+  return { layout, items: listItems, contentOnlyThreadKeys, olderSettledShelf }; // fork: later-shelf, bots
 }
 
 const EMPTY_PROJECT_SCOPES: ReadonlyMap<string, HomeProjectScope> = new Map();

@@ -4,7 +4,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { useQuietThreadShell } from "~/state/entities";
-import { botReplied } from "../Sidebar.forkBots.logic";
+import { botReplied } from "@t3tools/client-runtime/state/fork-bots-section";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
 /** Where the reply sits once it scrolls into view: below the top fade, like a minimap jump. */

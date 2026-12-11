@@ -42,7 +42,6 @@ import {
 } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
-import { useForkOpenLaunchBot } from "./useForkOpenLaunchBot";
 import {
   useWorkspaceTabControls,
   useWorkspaceTabsSelector,
@@ -103,7 +102,6 @@ export function HomeRouteScreen() {
   };
   const handleSelectThread = (thread: EnvironmentThreadShell) =>
     selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
-  useForkOpenLaunchBot(visible, handleSelectThread); // fork: bots
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {

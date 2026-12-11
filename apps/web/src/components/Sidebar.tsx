@@ -150,7 +150,7 @@ import { LaterShelfHeader, useLaterShelf } from "./Sidebar.forkLater"; // fork: 
 import { timedSnoozePresets } from "@t3tools/client-runtime/state/thread-settled"; // fork: later-shelf
 import { laterMenuItem } from "./threadActionMenu.forkLater"; // fork: later-shelf
 import { BotGroupHeader, BotsEnd, BotsHeader, useBotsSection } from "./Sidebar.forkBots"; // fork: bots
-import { splitBotThreads } from "./Sidebar.forkBots.logic"; // fork: bots
+import { splitBotThreads } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
 import { readForkBotMenuState, useForkBotMenuHandler } from "../state/forkBots"; // fork: bots
 import { useNowMinute } from "../hooks/useNowMinute";
 import {

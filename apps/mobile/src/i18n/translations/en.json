@@ -12617,6 +12617,37 @@
   "bddfc683c21e1362": "This is everything that leaves your machine. Nothing is sent unless you tap Send.",
   "bf19826f81484328": "Include the conversation",
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
+  "2b3058cac912f863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Bots, ", ["count"], " needs you"],
+        "other": ["Bots, ", ["count"], " need you"]
+      }
+    ]
+  ],
+  "4556f22aa427ab53": "Bots",
+  "17ee7baed3d039a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " decision waiting on you"],
+        "other": [["count"], " decisions waiting on you"]
+      }
+    ]
+  ],
+  "26baffa7e1717d4f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " to-do only you can do"],
+        "other": [["count"], " to-dos only you can do"]
+      }
+    ]
+  ],
   "47d48991411b7be7": "Keep the current session",
   "c3b53d05717c10dd": "Source control",
   "f857fb59247dda45": "Move this thread to another machine?",

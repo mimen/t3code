@@ -12044,6 +12044,37 @@
   "bddfc683c21e1362": "이 내용만 이 컴퓨터에서 전송됩니다. 보내기를 탭하기 전에는 아무것도 전송되지 않습니다.",
   "bf19826f81484328": "대화 포함",
   "ddb7e6f8ce99e657": "이 컴퓨터에서 에이전트를 실행할 수 있는 사람만 보고서를 보내거나 거절할 수 있습니다.",
+  "2b3058cac912f863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Bots, ", ["count"], " needs you"],
+        "other": ["Bots, ", ["count"], " need you"]
+      }
+    ]
+  ],
+  "4556f22aa427ab53": "Bots",
+  "17ee7baed3d039a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " decision waiting on you"],
+        "other": [["count"], " decisions waiting on you"]
+      }
+    ]
+  ],
+  "26baffa7e1717d4f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " to-do only you can do"],
+        "other": [["count"], " to-dos only you can do"]
+      }
+    ]
+  ],
   "47d48991411b7be7": "현재 세션 유지",
   "c3b53d05717c10dd": "소스 제어",
   "f857fb59247dda45": "이 스레드를 다른 머신으로 옮길까요?",
