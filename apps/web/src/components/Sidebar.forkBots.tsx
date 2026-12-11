@@ -46,7 +46,7 @@ import {
   resolveBotsSection,
   forkBotSessionTargets,
   ownedThreadsByBot,
-} from "./Sidebar.forkBots.logic";
+} from "@t3tools/client-runtime/state/fork-bots-section";
 import type { SidebarListItem, SidebarListMarker } from "./Sidebar.logic";
 import { ScheduledRelativeLabel } from "./settings/ScheduledRelativeLabel";
 import type { ForkBotRowView } from "./sidebar/forkBotRow";

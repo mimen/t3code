@@ -3,17 +3,47 @@ import { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import type { EnvironmentThreadShell } from "./shell.ts";
 
 export function createForkBotsEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   settingsValueAtom: (environmentId: EnvironmentId) => Atom.Atom<ServerSettings | null>,
-  /** The environment's assigned bot ids, sorted and joined, so a newly written bot file is fetched. */
-  botIdsKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
-  /** Changes whenever a bot thread reports, is archived, or is settled, so the queue refetches. */
-  botReportsKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
-  /** Changes when a bot thread opens a picker or a run starts or ends, so pickers and drafts stream in. */
-  botPickersKeyAtom: (environmentId: EnvironmentId) => Atom.Atom<string>,
+  threadShellsAtom: Atom.Atom<ReadonlyArray<EnvironmentThreadShell>>,
 ) {
+  const botShells = (get: Atom.AtomContext, environmentId: EnvironmentId) =>
+    get(threadShellsAtom).filter(
+      (thread) => thread.environmentId === environmentId && thread.botId,
+    );
+  // The assigned bot ids, so a newly written bot file is fetched.
+  const botIdsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      [...new Set(botShells(get, environmentId).map((thread) => thread.botId))].sort().join(","),
+    ),
+  );
+  // The snoozes too: snoozing or waking an ask leaves `reportedAt` as the bot set it.
+  const botReportsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      botShells(get, environmentId)
+        .map(
+          (thread) =>
+            `${thread.id}:${thread.botReport?.reportedAt ?? ""}:${thread.archivedAt === null ? "" : "a"}:${thread.settledOverride ?? ""}:${thread.botReport?.snoozes?.map((snooze) => snooze.until).join("|") ?? ""}`,
+        )
+        .sort()
+        .join(","),
+    ),
+  );
+  // Run boundaries too, so a Comma draft a run wrote shows by the time that run ends.
+  const botPickersKeyAtom = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      botShells(get, environmentId)
+        .map(
+          (thread) =>
+            `${thread.id}:${thread.hasPendingUserInput ? (thread.pendingUserInputAt ?? "") : ""}:${thread.archivedAt ?? ""}:${thread.latestRun?.runId ?? ""}:${thread.latestRun?.completedAt ?? ""}`,
+        )
+        .sort()
+        .join(","),
+    ),
+  );
   const refreshKeyAtom = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const directory = get(settingsValueAtom(environmentId))?.forkBotsDirectory ?? "";

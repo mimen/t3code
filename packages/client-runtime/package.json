@@ -456,6 +456,10 @@
       "types": "./src/state/forkBots.ts",
       "default": "./src/state/forkBots.ts"
     },
+    "./state/fork-bots-section": {
+      "types": "./src/state/forkBotsSection.ts",
+      "default": "./src/state/forkBotsSection.ts"
+    },
     "./state/source-control": {
       "types": "./src/state/sourceControl.ts",
       "default": "./src/state/sourceControl.ts"

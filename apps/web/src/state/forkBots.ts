@@ -47,52 +47,12 @@ import { serverEnvironment } from "./server";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import { useOrchestrationCommand } from "./use-orchestration-command";
 import { forkQuestionsPrompt } from "../components/chat/ForkQuestionsButton";
-import { resolveBotsSection } from "../components/Sidebar.forkBots.logic";
-
-const botIdsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) => {
-    const ids = new Set<string>();
-    for (const thread of get(environmentThreadShells.threadShellsAtom)) {
-      if (thread.environmentId === environmentId && thread.botId) ids.add(thread.botId);
-    }
-    return [...ids].toSorted().join(",");
-  }),
-);
-
-const botReportsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    get(environmentThreadShells.threadShellsAtom)
-      .filter((thread) => thread.environmentId === environmentId && thread.botId)
-      .map(
-        (thread) =>
-          // The snoozes too: snoozing or waking an ask leaves `reportedAt` as the bot set it.
-          `${thread.id}:${thread.botReport?.reportedAt ?? ""}:${thread.archivedAt === null ? "" : "a"}:${thread.settledOverride ?? ""}:${thread.botReport?.snoozes?.map((snooze) => snooze.until).join("|") ?? ""}`,
-      )
-      .toSorted()
-      .join(","),
-  ),
-);
-
-// Run boundaries too, so a Comma draft a run wrote shows by the time that run ends.
-const botPickersKeyAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) =>
-    get(environmentThreadShells.threadShellsAtom)
-      .filter((thread) => thread.environmentId === environmentId && thread.botId)
-      .map(
-        (thread) =>
-          `${thread.id}:${thread.hasPendingUserInput ? (thread.pendingUserInputAt ?? "") : ""}:${thread.archivedAt ?? ""}:${thread.latestRun?.runId ?? ""}:${thread.latestRun?.completedAt ?? ""}`,
-      )
-      .toSorted()
-      .join(","),
-  ),
-);
+import { resolveBotsSection } from "@t3tools/client-runtime/state/fork-bots-section";
 
 const forkBotsEnvironment = createForkBotsEnvironmentAtoms(
   connectionAtomRuntime,
   serverEnvironment.settingsValueAtom,
-  botIdsKeyAtom,
-  botReportsKeyAtom,
-  botPickersKeyAtom,
+  environmentThreadShells.threadShellsAtom,
 );
 
 /** Every item the environment's bots report for the user, fetched while the queue is shown. */

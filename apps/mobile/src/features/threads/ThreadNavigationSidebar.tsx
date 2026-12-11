@@ -92,6 +92,7 @@ import {
   ThreadListV2WorkingShelfHeader,
 } from "./thread-list-v2-items";
 import { ThreadListV2LaterShelfHeader } from "./forkLaterShelfHeader"; // fork: later-shelf
+import { ForkBotsSection } from "./ForkBotsSection"; // fork: bots
 import { useThreadRowProviderInstanceResolver } from "./thread-provider-instance";
 import type { ThreadPrPresentation } from "../../state/thread-pr-presentation";
 import { ThreadPrDemandProvider } from "../../state/thread-pr-demand";
@@ -702,6 +703,8 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             pane="sidebar"
           />
         );
+      case "v2-fork-bots": // fork: bots
+        return <ForkBotsSection item={item} pane="sidebar" onSelectThread={handleSelectThread} />;
       case "v2-later-shelf": // fork: later-shelf
         return <ThreadListV2LaterShelfHeader item={item} pane="sidebar" />;
       case "v2-settled-shelf":

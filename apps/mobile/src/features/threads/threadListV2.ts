@@ -71,6 +71,7 @@ import {
   type PendingThreadOrder,
 } from "./threadOrder";
 import type { ThreadListV2LaterShelfListItem } from "./forkLaterShelf"; // fork: later-shelf
+import { forkBotsListItemsEqual, type ThreadListV2BotsListItem } from "./forkBotsListItem"; // fork: bots
 
 export const threadListInboxReturns = createInboxReturnTracker();
 
@@ -468,6 +469,7 @@ export type ThreadListV2ListItem =
   | ThreadListV2WorkingShelfListItem
   | ThreadListV2SnoozedShelfListItem
   | ThreadListV2LaterShelfListItem // fork: later-shelf
+  | ThreadListV2BotsListItem // fork: bots
   | ThreadListV2SettledShelfListItem;
 
 export function isThreadListV2ListItem(value: {
@@ -481,6 +483,7 @@ export function isThreadListV2ListItem(value: {
     value.type === "v2-working-shelf" ||
     value.type === "v2-snoozed-shelf" ||
     value.type === "v2-later-shelf" || // fork: later-shelf
+    value.type === "v2-fork-bots" || // fork: bots
     value.type === "v2-settled-shelf"
   );
 }
@@ -535,6 +538,8 @@ export function threadListV2ListItemsAreEqual(
         previous.expanded === item.expanded &&
         previous.disabled === item.disabled
       );
+    case "v2-fork-bots": // fork: bots
+      return forkBotsListItemsEqual(previous, item);
     case "v2-later-shelf": // fork: later-shelf
       return (
         previous.type === "v2-later-shelf" &&
