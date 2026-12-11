@@ -6,7 +6,6 @@ import { buildThreadActionMenuItems, type ThreadActionMenuState } from "./thread
 const state: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   isPinned: false,
   isSettled: false,
   autoSettleEnabled: true,

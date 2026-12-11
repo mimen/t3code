@@ -286,8 +286,7 @@ export const make = Effect.fn("CommaDrafts.make")(function* (
     caller: { readonly threadId?: ThreadId | undefined },
   ) {
     const { appOrigin } = yield* getConfig;
-    const attachments = [];
-    for (const path of input.attachments ?? []) attachments.push(yield* upload(path));
+    const attachments = yield* Effect.forEach(input.attachments ?? [], upload);
     const prepared = yield* call(
       "prepare",
       {

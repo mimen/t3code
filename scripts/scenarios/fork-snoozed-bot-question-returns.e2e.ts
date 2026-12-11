@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- The scenario stages a tone outside the project.
+// oxlint-disable effecttsgo/node-builtin-import -- The scenario stages a tone outside the project.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
