@@ -16,7 +16,7 @@ import {
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
 import { threadIssueKeysEqual } from "@t3tools/contracts";
-import { forkBotInbox, forkBotReport } from "@t3tools/contracts"; // fork: bots
+import { forkBotInbox, forkBotReport, forkBotSnoozeItem } from "@t3tools/contracts"; // fork: bots
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
 import {
@@ -744,6 +744,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.tool-overrides.set":
     case "thread.bot.set": // fork: bots
     case "thread.bot.report": // fork: bots
+    case "thread.bot.item.snooze": // fork: bots
     case "thread.bot.inbox": // fork: bots
     case "thread.owner.set": // fork: bots
     case "thread.bot.reply": // fork: bots
@@ -4777,6 +4778,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tool-overrides.set"
           | "thread.bot.set" // fork: bots
           | "thread.bot.report" // fork: bots
+          | "thread.bot.item.snooze" // fork: bots
           | "thread.bot.inbox" // fork: bots
           | "thread.owner.set" // fork: bots
           | "thread.bot.reply" // fork: bots
@@ -5622,8 +5624,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           };
         case "thread.bot.report": {
           const { asks, owed, status, due, items } = command;
-          return { ...thread, botReport: forkBotReport({ asks, owed, status, due, items }, now) };
+          return {
+            ...thread,
+            botReport: forkBotReport({ asks, owed, status, due, items }, now, thread.botReport),
+          };
         }
+        case "thread.bot.item.snooze": // fork: bots
+          return thread.botReport
+            ? { ...thread, botReport: forkBotSnoozeItem(thread.botReport, command, now) }
+            : thread;
         case "thread.bot.inbox": // fork: bots
           return { ...thread, botInbox: forkBotInbox(thread.botInbox, command, now) };
         case "thread.owner.set": // fork: bots
@@ -6164,6 +6173,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tool-overrides-updated" as const;
         case "thread.bot.set": // fork: bots
         case "thread.bot.report": // fork: bots
+        case "thread.bot.item.snooze": // fork: bots
         case "thread.bot.inbox": // fork: bots
         case "thread.owner.set": // fork: bots
         case "thread.bot.reply": // fork: bots
@@ -17876,6 +17886,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tool-overrides.set":
       case "thread.bot.set": // fork: bots
       case "thread.bot.report": // fork: bots
+      case "thread.bot.item.snooze": // fork: bots
       case "thread.bot.inbox": // fork: bots
       case "thread.owner.set": // fork: bots
       case "thread.bot.reply": // fork: bots

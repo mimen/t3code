@@ -49,7 +49,13 @@ const item = (
   return { environmentId: "env", botId, threadId, item: entry };
 };
 
-const noSession = { sidebarOrder: [], answeredBots: new Map(), answeredItems: new Set<string>() };
+const NOW = Date.parse("2026-12-05T12:00:00Z");
+const noSession = {
+  sidebarOrder: [],
+  answeredBots: new Map(),
+  answeredItems: new Set<string>(),
+  nowMs: NOW,
+};
 
 const draft = (threadId: string, turnItemId: string, createdAt: string) => ({
   environmentId: "env",
@@ -94,6 +100,7 @@ describe("buildForkBotCards", () => {
         sidebarOrder: ["env\nt-first", "env\nt-follow", "env\nt-quiet", "env\nt-ads"],
         answeredBots: new Map([["env\nfollow", { header: "Venue" }]]),
         answeredItems: new Set(),
+        nowMs: NOW,
       },
     );
     expect(shape(result)).toEqual([
@@ -158,6 +165,62 @@ describe("buildForkBotCards", () => {
       ["draft+d-after", "picker:ads+d-before+d-same", "picker:ads"],
       ["picker:cfo"],
     ]);
+  });
+});
+
+describe("snoozed asks", () => {
+  const snoozedUntil = (entry: ReturnType<typeof item>, until: string) => ({
+    ...entry,
+    item: { ...entry.item, snoozedUntil: until },
+  });
+  const items = [
+    snoozedUntil(item("ads", "t-ads", "ADS-1"), "2026-12-06T09:00:00Z"),
+    item("ads", "t-ads", "ADS-2"),
+    snoozedUntil(item("cfo", "t-cfo", "CFO-1"), "2026-12-05T15:00:00Z"),
+  ];
+
+  it("leave the page until their time, listed soonest first, and come back after it", () => {
+    const hidden = buildForkBotCards([], items, [], noSession);
+    expect(shape(hidden)).toEqual([["item:ADS-2"]]);
+    expect(hidden.snoozed.map((entry) => entry.item.id)).toEqual(["CFO-1", "ADS-1"]);
+
+    const afterFirstWake = buildForkBotCards([], items, [], {
+      ...noSession,
+      nowMs: Date.parse("2026-12-05T15:00:00Z"),
+    });
+    expect(shape(afterFirstWake)).toEqual([["item:ADS-2"], ["item:CFO-1"]]);
+    expect(afterFirstWake.snoozed.map((entry) => entry.item.id)).toEqual(["ADS-1"]);
+
+    const afterBoth = buildForkBotCards([], items, [], {
+      ...noSession,
+      nowMs: Date.parse("2026-12-06T09:00:00Z"),
+    });
+    expect(shape(afterBoth)).toEqual([["item:ADS-1", "item:ADS-2"], ["item:CFO-1"]]);
+    expect(afterBoth.snoozed).toEqual([]);
+  });
+
+  it("leave the same bot's draft and picker cards alone, and take no draft with them", () => {
+    const result = buildForkBotCards(
+      [picker("ads", "t-ads", "2026-12-05T03:00:00Z")],
+      items,
+      [
+        draft("t-ads", "d-picker", "2026-12-05T02:00:00Z"),
+        draft("t-ads", "d-own", "2026-12-05T04:00:00Z"),
+      ],
+      noSession,
+    );
+    // ADS-1 is snoozed: the bot's draft, its picker with a draft, and its other ask all stay.
+    expect(shape(result)).toEqual([["item:ADS-2", "draft+d-own", "picker:ads+d-picker"]]);
+    expect(result.snoozed.map((entry) => entry.item.id)).toEqual(["CFO-1", "ADS-1"]);
+    // Only a logged ask carries the Snooze menu, and a logged ask never carries a draft.
+    const cards = result.groups.flat();
+    expect(cards.filter((card) => card.kind === "item").map((card) => card.drafts)).toEqual([[]]);
+  });
+
+  it("stay off the snoozed list once answered here", () => {
+    const answeredItems = new Set([forkBotItemKey(items[0]!)]);
+    const result = buildForkBotCards([], items, [], { ...noSession, answeredItems });
+    expect(result.snoozed.map((entry) => entry.item.id)).toEqual(["CFO-1"]);
   });
 });
 

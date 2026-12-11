@@ -51,6 +51,7 @@ const HUB_MIN_LINKS = 3;
 export function buildBotsMap<T extends BotThread>(
   bots: ReadonlyArray<ForkBot>,
   threads: ReadonlyArray<T>,
+  nowMs: number,
 ): BotsMap<T> {
   const nodes = new Map<string, BotsMapNode<T>>();
   for (const bot of bots) {
@@ -60,9 +61,9 @@ export function buildBotsMap<T extends BotThread>(
       id: bot.id,
       bot,
       thread,
-      count: thread === null ? 0 : botAsks(thread),
+      count: thread === null ? 0 : botAsks(thread, nowMs),
       owed: thread === null ? 0 : botOwed(thread),
-      due: thread !== null && botAsksDue(thread),
+      due: thread !== null && botAsksDue(thread, nowMs),
       status: thread?.botReport?.status || null,
       running: thread !== null && isThreadWorking(thread),
       lastRunAt: thread?.latestRun?.completedAt ?? thread?.latestRun?.startedAt ?? null,

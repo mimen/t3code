@@ -687,6 +687,24 @@ export const setThreadBot = Effect.fn("EnvironmentCommands.setThreadBot")(functi
   });
 });
 
+// fork: bots
+export interface SnoozeThreadBotItemInput extends ThreadCommandInput {
+  readonly itemId: string;
+  /** Null wakes the ask now. */
+  readonly snoozedUntil: string | null;
+}
+export const snoozeThreadBotItem = Effect.fn("EnvironmentCommands.snoozeThreadBotItem")(function* (
+  input: SnoozeThreadBotItemInput,
+) {
+  return yield* dispatch({
+    type: "thread.bot.item.snooze",
+    commandId: yield* allocateCommandId(input),
+    threadId: input.threadId,
+    itemId: input.itemId,
+    snoozedUntil: input.snoozedUntil,
+  });
+});
+
 export interface SetThreadAutoSettleInput extends ThreadCommandInput {
   readonly enabled: boolean;
 }

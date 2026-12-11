@@ -1,6 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { forkBotDueNow, forkBotOpenAsks } from "@t3tools/contracts";
 import type { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
 
 import type { SidebarListItem } from "./Sidebar.logic";
@@ -44,10 +45,13 @@ export function botReplied(
   return Date.parse(reply.completedAt) > Date.parse(thread.lastVisitedAt);
 }
 
-/** The asks a bot reported at the end of its last run. A settled helper thread has none. */
-export function botAsks(thread: Pick<BotThread, "botReport" | "settledOverride">) {
-  if (thread.settledOverride === "settled") return 0;
-  return thread.botReport?.asks ?? 0;
+/**
+ * The asks a bot reported at the end of its last run, less the ones the user snoozed past `nowMs`.
+ * A settled helper thread has none.
+ */
+export function botAsks(thread: Pick<BotThread, "botReport" | "settledOverride">, nowMs: number) {
+  if (thread.settledOverride === "settled" || !thread.botReport) return 0;
+  return forkBotOpenAsks(thread.botReport, nowMs);
 }
 
 /** The messages and acts the bot says are the user's own to do, kept apart from asks. */
@@ -60,8 +64,9 @@ export function botOwed(thread: Pick<BotThread, "botReport" | "settledOverride">
 export function botRowAsks(
   state: BotRowState,
   thread: Pick<BotThread, "botReport" | "settledOverride">,
+  nowMs: number,
 ) {
-  return state === "asks" ? botAsks(thread) : 0;
+  return state === "asks" ? botAsks(thread, nowMs) : 0;
 }
 
 /** The owed count a row shows beside its asks, under the same rule. */
@@ -72,11 +77,18 @@ export function botRowOwed(
   return state === "asks" ? botOwed(thread) : 0;
 }
 
-export function botAsksDue(thread: Pick<BotThread, "botReport" | "settledOverride">) {
-  return botAsks(thread) + botOwed(thread) > 0 && thread.botReport?.due === true;
+export function botAsksDue(
+  thread: Pick<BotThread, "botReport" | "settledOverride">,
+  nowMs: number,
+) {
+  return (
+    botAsks(thread, nowMs) + botOwed(thread) > 0 &&
+    thread.botReport != null &&
+    forkBotDueNow(thread.botReport, nowMs)
+  );
 }
 
-export function botRowState(thread: BotThread): BotRowState {
+export function botRowState(thread: BotThread, nowMs: number): BotRowState {
   if (
     thread.hasPendingApprovals ||
     thread.hasPendingUserInput ||
@@ -94,7 +106,7 @@ export function botRowState(thread: BotThread): BotRowState {
     return "failed";
   }
   if (ownRun && isThreadWorking(thread)) return "working";
-  return botAsks(thread) + botOwed(thread) > 0 ? "asks" : "quiet";
+  return botAsks(thread, nowMs) + botOwed(thread) > 0 ? "asks" : "quiet";
 }
 
 /** Bot threads leave every other section, so settling or pinning a bot never moves it. */
@@ -173,6 +185,8 @@ export function resolveBotsSection<T extends BotThread>(
     readonly expanded: boolean;
     readonly showAll: boolean;
     readonly routeThreadKey: string | null;
+    /** The clock snoozed asks are read against, so they leave the counts and come back on time. */
+    readonly nowMs: number;
     readonly grouping?: (thread: T) => BotGrouping | null;
     readonly expandedGroups?: ReadonlySet<string>;
     /** Groups whose quiet members the user chose to see; the section's Show all overrides it. */
@@ -183,7 +197,9 @@ export function resolveBotsSection<T extends BotThread>(
 ) {
   const byTitle = (left: { thread: T }, right: { thread: T }) =>
     left.thread.title.localeCompare(right.thread.title);
-  const states = bots.map((thread) => ({ thread, state: botRowState(thread) })).toSorted(byTitle);
+  const states = bots
+    .map((thread) => ({ thread, state: botRowState(thread, input.nowMs) }))
+    .toSorted(byTitle);
   const keyOf = (thread: T) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
   const isRoute = (thread: T) => keyOf(thread) === input.routeThreadKey;
   // A collapsed section lists no owned threads, so they stay in their own sections.
@@ -246,9 +262,9 @@ export function resolveBotsSection<T extends BotThread>(
       open,
       iconThread: (lead ?? members[0]!).thread,
       notices: members.flatMap(({ state }) => botNotice(state) ?? []),
-      asks: members.reduce((sum, { thread }) => sum + botAsks(thread), 0),
+      asks: members.reduce((sum, { thread }) => sum + botAsks(thread, input.nowMs), 0),
       owed: members.reduce((sum, { thread }) => sum + botOwed(thread), 0),
-      due: members.some(({ thread }) => botAsksDue(thread)),
+      due: members.some(({ thread }) => botAsksDue(thread, input.nowMs)),
       working: members.some(({ state }) => state === "working"),
       canReveal: open && !input.showAll && hiddenMembers.length > 0,
       revealed,

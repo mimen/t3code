@@ -3,6 +3,7 @@ import {
   type ForkBotItem,
   forkBotItemDueMs,
   isForkBotAskItem,
+  isForkBotItemSnoozed,
   type OrchestrationV2UserInputQuestion,
 } from "@t3tools/contracts";
 import { create } from "zustand";
@@ -78,6 +79,7 @@ export function buildForkBotCards<
     readonly sidebarOrder: readonly string[];
     readonly answeredBots: ReadonlyMap<string, AnsweredBot>;
     readonly answeredItems: ReadonlySet<string>;
+    readonly nowMs: number;
   },
 ) {
   const sameThread = (left: CardSource, right: CardSource) =>
@@ -87,11 +89,17 @@ export function buildForkBotCards<
     input.answeredBots.get(key(source.environmentId, source.botId))?.header ?? null;
   const namedByPicker = (entry: I) =>
     pickers.some((picker) => sameThread(entry, picker) && pickerNamesItem(picker, entry.item.id));
-  const open = items.filter(
-    (entry) =>
-      entry.item.kind === "decide" &&
-      !input.answeredItems.has(forkBotItemKey(entry)) &&
-      !namedByPicker(entry),
+  const unanswered = items.filter(
+    (entry) => entry.item.kind === "decide" && !input.answeredItems.has(forkBotItemKey(entry)),
+  );
+  const snoozed = unanswered
+    .filter((entry) => isForkBotItemSnoozed(entry.item, input.nowMs))
+    .toSorted(
+      (left, right) =>
+        Date.parse(left.item.snoozedUntil ?? "") - Date.parse(right.item.snoozedUntil ?? ""),
+    );
+  const open = unanswered.filter(
+    (entry) => !isForkBotItemSnoozed(entry.item, input.nowMs) && !namedByPicker(entry),
   );
 
   const pickerOf = (draft: D) => {
@@ -169,6 +177,8 @@ export function buildForkBotCards<
     groups: [...groups.values()],
     /** Decides logged before they carried a question, which their bot has to ask again. */
     olderAsks: open.filter((entry) => !isForkBotAskItem(entry.item)),
+    /** Asks the user snoozed past `nowMs`, which have no card: soonest to return first. */
+    snoozed,
   };
 }
 

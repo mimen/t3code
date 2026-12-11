@@ -9,6 +9,7 @@ import { type PointerEvent, useEffect, useEffectEvent, useId, useRef, useState }
 
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
+import { useNowMinute } from "~/hooks/useNowMinute";
 import { useForkBots } from "~/state/forkBots";
 import { environmentThreadShells } from "~/state/threads";
 import { buildThreadRouteParams } from "../../threadRoutes";
@@ -52,9 +53,12 @@ export function ForkBotsMap(props: { readonly environmentId: EnvironmentId | nul
   const markerId = useId();
 
   const bots = list?.bots ?? [];
+  // The minute tick is a UTC time with its `Z` cut off.
+  const nowMs = Date.parse(`${useNowMinute()}Z`);
   const map = buildBotsMap(
     bots,
     shells.filter((thread) => thread.environmentId === environmentId && thread.botId),
+    nowMs,
   );
   const layout = layoutBotsMap(map.clusters, width ?? 720);
   const layoutKey = `${width ?? 0}:${layout.width}x${layout.height}`;

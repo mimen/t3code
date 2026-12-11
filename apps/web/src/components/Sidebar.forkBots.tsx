@@ -21,6 +21,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { createElement, lazy, type ReactNode, Suspense, useState } from "react";
 
 import { useLocalStorage } from "../hooks/useLocalStorage";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { useClientSettings } from "../hooks/useSettings";
 import { cn } from "../lib/utils";
 import {
@@ -111,10 +112,13 @@ export function useBotsSection(
     forkBotStoredLayout(useClientSettings((settings) => settings.forkBotRowLayoutV2)),
     FORK_BOT_DEFAULT_STORED_LAYOUT,
   );
+  // The minute tick is a UTC time with its `Z` cut off.
+  const nowMs = Date.parse(`${useNowMinute()}Z`);
   const section = resolveBotsSection(bots, {
     expanded,
     showAll,
     routeThreadKey,
+    nowMs,
     grouping,
     expandedGroups: new Set(expandedGroups),
     revealedGroups: new Set(revealedGroups),
@@ -167,6 +171,7 @@ export function useBotsSection(
       ownedViews.get(threadKeyOf(thread)) ??
       sidebarBotRow(thread, {
         row: rowsByKey.get(threadKeyOf(thread)),
+        nowMs,
         grouping,
         nextRunAt,
         onToggleGroup: toggleGroup,
@@ -348,7 +353,7 @@ function BotDockChip(props: {
 }) {
   const { thread } = props;
   const bot = useForkBot(thread.environmentId, thread.botId);
-  const notice = botNotice(botRowState(thread));
+  const notice = botNotice(botRowState(thread, Date.parse(`${useNowMinute()}Z`)));
   return (
     <Tooltip>
       <TooltipTrigger
@@ -671,6 +676,7 @@ export function sidebarBotRow(
   thread: BotThread,
   input: {
     readonly row: BotSectionRow<BotThread> | undefined;
+    readonly nowMs: number;
     readonly grouping: (thread: BotThread) => BotGrouping | null;
     readonly nextRunAt: (thread: BotThread) => string | null;
     readonly onToggleGroup: (name: string) => void;
@@ -678,7 +684,8 @@ export function sidebarBotRow(
   },
 ): ForkBotRowView {
   const { row } = input;
-  const state = row?.state ?? botRowState(thread);
+  const { nowMs } = input;
+  const state = row?.state ?? botRowState(thread, nowMs);
   const group = row?.group;
   const collapsed = group !== undefined && !group.open;
   const lastRun = thread.latestRun?.completedAt ?? thread.latestRun?.startedAt ?? null;
@@ -719,7 +726,7 @@ export function sidebarBotRow(
         return collapsed ? (
           <BotAsksBadge count={group.asks} due={group.due} />
         ) : (
-          <BotAsksBadge count={botRowAsks(state, thread)} due={botAsksDue(thread)} />
+          <BotAsksBadge count={botRowAsks(state, thread, nowMs)} due={botAsksDue(thread, nowMs)} />
         );
       case "botOwed":
         return collapsed ? (
@@ -727,8 +734,8 @@ export function sidebarBotRow(
         ) : (
           <BotTodosBadge
             count={botRowOwed(state, thread)}
-            asks={botRowAsks(state, thread)}
-            due={botAsksDue(thread)}
+            asks={botRowAsks(state, thread, nowMs)}
+            due={botAsksDue(thread, nowMs)}
           />
         );
       case "botStatus":

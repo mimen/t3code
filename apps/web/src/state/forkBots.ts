@@ -65,7 +65,8 @@ const botReportsKeyAtom = Atom.family((environmentId: EnvironmentId) =>
       .filter((thread) => thread.environmentId === environmentId && thread.botId)
       .map(
         (thread) =>
-          `${thread.id}:${thread.botReport?.reportedAt ?? ""}:${thread.archivedAt === null ? "" : "a"}:${thread.settledOverride ?? ""}`,
+          // The snoozes too: snoozing or waking an ask leaves `reportedAt` as the bot set it.
+          `${thread.id}:${thread.botReport?.reportedAt ?? ""}:${thread.archivedAt === null ? "" : "a"}:${thread.settledOverride ?? ""}:${thread.botReport?.snoozes?.map((snooze) => snooze.until).join("|") ?? ""}`,
       )
       .toSorted()
       .join(","),
@@ -150,6 +151,8 @@ const botSidebarOrderAtom = Atom.make((get) => {
     expanded: true,
     showAll: true,
     routeThreadKey: null,
+    // Every bot is listed and none is ordered by its count, so no clock is read here.
+    nowMs: 0,
     grouping,
     expandedGroups: new Set(bots.flatMap((thread) => grouping(thread)?.group ?? [])),
   });

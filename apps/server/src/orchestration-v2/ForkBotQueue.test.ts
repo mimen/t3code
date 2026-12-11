@@ -46,7 +46,12 @@ it.layer(SqlitePersistence.layerMemory)("ForkBotQueue", (it) => {
           )
         `;
       };
-      yield* insert({ id: "cfo", botId: "cfo", items: [item("CFO-1", "decide")] });
+      const snoozedUntil = "2026-12-04T09:00:00.000Z";
+      yield* insert({
+        id: "cfo",
+        botId: "cfo",
+        items: [{ ...item("CFO-1", "decide"), snoozedUntil }],
+      });
       // A newer report on a settled helper never stands in for the bot's live thread.
       yield* insert({
         id: "cfo-helper",
@@ -61,9 +66,15 @@ it.layer(SqlitePersistence.layerMemory)("ForkBotQueue", (it) => {
 
       const read = yield* makeForkBotQueue;
       const { entries } = yield* read;
+      // A snoozed ask stays listed, with its wake time, so the questions view can show and wake it.
       assert.deepStrictEqual(
-        entries.map((entry) => [entry.threadId, entry.botId, entry.item.id]),
-        [["cfo", "cfo", "CFO-1"]],
+        entries.map((entry) => [
+          entry.threadId,
+          entry.botId,
+          entry.item.id,
+          entry.item.snoozedUntil,
+        ]),
+        [["cfo", "cfo", "CFO-1", snoozedUntil]],
       );
     }),
   );

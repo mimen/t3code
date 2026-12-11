@@ -216,6 +216,7 @@ function BotRowsPreview(props: { readonly layout: SidebarRowLayout }) {
         project: sample.project,
         bot: sidebarBotRow(thread, {
           row: undefined,
+          nowMs: now,
           grouping: () => group,
           nextRunAt: () => nextRunAt,
           onToggleGroup: noop,
