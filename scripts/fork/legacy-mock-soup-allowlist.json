@@ -7,5 +7,6 @@
   "apps/server/src/orchestration-v2/ForkBotReplyReactor.test.ts",
   "apps/server/src/orchestration-v2/ForkOneShotSettleReactor.test.ts",
   "apps/server/src/orchestration-v2/ForkStalePickerReactor.test.ts",
+  "apps/server/src/orchestration-v2/runtimeLayer.test.ts",
   "apps/web/src/components/ChatView.forkQuestions.browser.test.tsx"
 ]
