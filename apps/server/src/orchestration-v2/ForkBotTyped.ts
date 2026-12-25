@@ -35,6 +35,7 @@ export const loadForkBotTyped = Effect.fn("ForkBotTyped.load")(function* (
     WHERE thread.deleted_at IS NULL
       AND thread.archived_at IS NULL
       AND json_extract(thread.payload_json, '$.botId') IS NOT NULL
+      AND json_extract(thread.payload_json, '$.handoff.state') IS NOT 'departed'
       AND message.role = 'user'
       AND message.updated_at >= ${since}
       AND message.created_at >= ${since}

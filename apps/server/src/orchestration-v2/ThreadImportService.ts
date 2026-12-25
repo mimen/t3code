@@ -27,6 +27,7 @@ import * as Schema from "effect/Schema";
 
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as EventSink from "./EventSink.ts";
+import { forkImportedBotEvents, forkImportedBotThreadFields } from "./forkBotImport.ts"; // fork: bots
 import * as ImportedHistory from "./importedHistory.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 
@@ -153,6 +154,7 @@ const make = Effect.gen(function* () {
             projectId: input.projectId,
             title: input.title,
             ...(input.group ? { group: input.group } : {}),
+            ...forkImportedBotThreadFields(input.forkBot), // fork: bots
             providerInstanceId: input.modelSelection.instanceId,
             modelSelection: input.modelSelection,
             runtimeMode: input.runtimeMode,
@@ -196,6 +198,12 @@ const make = Effect.gen(function* () {
                   payload: thread,
                 },
                 ...historyEvents(threadId, input.messages),
+                ...forkImportedBotEvents({
+                  prefix: IMPORT_EVENT_PREFIX,
+                  threadId,
+                  startOrdinal: input.messages.length + 1,
+                  forkBot: input.forkBot,
+                }), // fork: bots
               ],
             })
             .pipe(

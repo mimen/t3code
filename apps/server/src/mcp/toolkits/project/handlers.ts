@@ -27,6 +27,7 @@ import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration
 import { outputRequestProblem } from "../../../orchestration-v2/runOutput.ts";
 import { runOutcome } from "../../../orchestration-v2/RestartBackgroundNote.ts";
 import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
+import { forkImportBotSchedules } from "../../../orchestration-v2/forkBotImport.ts"; // fork: bots
 import * as ThreadLaunch from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as HandoffImport from "../../../peer/handoff/HandoffImport.ts";
 import { resolveTarget } from "../../../pullRequest/pullRequestTarget.ts";
@@ -911,6 +912,9 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
             ...(workspace === undefined ? {} : { workspace }),
           })
           .pipe(
+            Effect.tap((imported) =>
+              forkImportBotSchedules(imported, projectId, input, offeredMode, interactionMode),
+            ), // fork: bots
             Effect.mapError(
               (error) =>
                 new OrchestratorMcpFailure({

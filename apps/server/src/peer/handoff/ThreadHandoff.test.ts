@@ -1916,31 +1916,69 @@ it.live("refuses moving a thread while a background command is still running (D1
   ).pipe(Effect.provide(layerTestHost)),
 );
 
-it.live("refuses moving a bot thread (D2)", () =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const { root, laptopRepo, boxRepo } = yield* makeRepos;
-      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
-      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
-      const a = yield* makeLaptop(laptopRepo, turns);
-      yield* linkTo(a.links, b, "full-access");
-      yield* createThread(a, laptopRepo);
-      yield* a.orchestrator.dispatch({
-        type: "thread.bot.set",
-        commandId: CommandId.make("command:bot:set"),
-        threadId,
-        botId: "ops-bot" as never,
-      });
-      const refused = yield* a.handoff
-        .start({ threadId, environmentId: box.environmentId })
-        .pipe(Effect.flip);
-      expect(refused.reason).toBe("refused");
-      expect(refused.message).toContain("Bot");
-      const opts = yield* a.handoff.options(threadId);
-      expect(opts.options.every((option) => option.reason !== null)).toBe(true);
-    }),
-  ).pipe(Effect.provide(layerTestHost)),
+it.live(
+  "moves a bot thread with its identity, report, inbox, open Inbox item, and schedule (D2)",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, laptopRepo);
+        yield* a.orchestrator.dispatch({
+          type: "thread.bot.set",
+          commandId: CommandId.make("command:bot:set"),
+          threadId,
+          botId: "ops-bot" as never,
+        });
+        yield* a.orchestrator.dispatch({
+          type: "thread.bot.inbox",
+          commandId: CommandId.make("command:bot:inbox"),
+          threadId,
+          add: { messageId: "msg-1", text: "queued inbox note" },
+        });
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        yield* a.sql`
+        INSERT INTO scheduled_tasks ${a.sql.insert({
+          task_id: "task:bot-move-1",
+          title: "Bot sweep",
+          prompt: "Check health",
+          enabled: 1,
+          schedule_json: '{"type":"interval","everyMs":3600000}',
+          project_id: "project:laptop",
+          thread_id: threadId,
+          workspace_strategy_json: '{"type":"root"}',
+          model_selection_json: '{"instanceId":"codex","model":"gpt-5.4"}',
+          runtime_mode: "full-access",
+          interaction_mode: "default",
+          created_by: "user",
+          creation_source: "web",
+          created_at: nowIso,
+          updated_at: nowIso,
+          next_run_at: nowIso,
+          last_run_at: null,
+          last_run_status: "never",
+          last_run_error: null,
+          run_count: 0,
+        })}
+      `;
+        const opts = yield* a.handoff.options(threadId);
+        expect(opts.options.some((option) => option.reason === null)).toBe(true);
+        const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        const there = yield* idle(b.orchestrator, moved.threadId);
+        expect(there.thread.botId).toBe("ops-bot");
+        expect(there.thread.botInbox?.map((item) => item.messageId)).toEqual(["msg-1"]);
+        const sourceTasks = yield* a.sql<{ readonly enabled: number }>`
+        SELECT enabled FROM scheduled_tasks WHERE task_id = 'task:bot-move-1'
+      `;
+        expect(sourceTasks[0]?.enabled).toBe(0);
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );
 
 it.live("preserves attachment-only messages and notes dropped attachments across a move (D5)", () =>

@@ -173,10 +173,14 @@ export const FEATURES: ReadonlyArray<Feature> = [
   // Bots
   {
     id: "thread-handoff",
-    does: "A thread moves to another machine whole, and never while its work or its bot is still here.",
+    does: "A thread moves to another machine whole, carrying bot state and schedules when it is a bot, and never while background work is still running.",
     labels: ["bots"],
-    paths: /peer\/handoff\/ThreadHandoff|state\/peerLinks/,
-    tests: [`${server}/peer/handoff/ThreadHandoff.test.ts`],
+    paths:
+      /peer\/handoff\/ThreadHandoff|orchestration-v2\/ThreadImportService|mcp\/toolkits\/(project|orchestrator)\/handlers|state\/peerLinks|contracts\/src\/orchestratorMcp/,
+    tests: [
+      `${server}/peer/handoff/ThreadHandoff.test.ts`,
+      `${server}/peer/handoff/forkBotHandoff.test.ts`,
+    ],
   },
   {
     id: "bots-limits",

@@ -57,6 +57,7 @@ import * as PeerLinks from "../PeerLinks.ts";
 import * as HandoffGit from "./HandoffGit.ts";
 import { UPLOAD_OWNER_REFUSAL } from "./HandoffImport.ts";
 import * as HandoffScratch from "./HandoffScratch.ts";
+import * as ForkBotHandoff from "./forkBotHandoff.ts"; // fork: bots
 import * as ForkHandoffGuard from "./forkThreadHandoffGuard.ts"; // fork: bots
 
 /** What the thread there starts with, unless the move names its own. */
@@ -242,6 +243,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
+  const forkBotHandoff = yield* ForkBotHandoff.forkBotHandoffServices; // fork: bots
   const forkScheduleNotice = yield* ForkHandoffGuard.forkScheduleNotices; // fork: bots
   const hereId = yield* ServerEnvironment.ServerEnvironment.pipe(
     Effect.flatMap((environment) => environment.getEnvironmentId),
@@ -684,6 +686,7 @@ const make = Effect.gen(function* () {
     let uncertain = handoff.confirmingImport === true;
     if (uncertain) recovering.set(threadId, recovery);
     const scope = scopeFor(thread);
+    const forkBot = yield* forkBotHandoff.pack(thread, threads); // fork: bots
     let replaceBundle = false;
     const attempt = Effect.gen(function* () {
       const linkGone = yield* ForkHandoffGuard.forkLinkGone(links, handoff); // fork: bots
@@ -875,10 +878,11 @@ const make = Effect.gen(function* () {
         continuationPrompt: ForkHandoffGuard.forkBuildContinuationPrompt(
           continuation,
           lfsNotice,
-          yield* forkScheduleNotice(threadId),
+          ForkBotHandoff.forkBotContinuationSuffix(forkBot, yield* forkScheduleNotice(threadId)),
         ), // fork: bots
         ...(subagentBranches.length === 0 ? {} : { subagentBranches }),
         ...(bundle === undefined ? {} : { bundle }),
+        ...(forkBot === undefined ? {} : { forkBot }), // fork: bots
       };
       const placement: Pick<OrchestratorMcpThreadImportInput, "group" | "pin"> = {
         ...(thread.group ? { group: thread.group } : {}),
@@ -913,6 +917,7 @@ const make = Effect.gen(function* () {
       // Older importers treated a failed shell lookup as absence. Their workspace
       // refusals need an independent read of this exact move before releasing the source.
       const importThere = sendImport.pipe(
+        Effect.mapError((error) => ForkBotHandoff.forkBotImportError(error, refusesArgument)), // fork: bots
         Effect.catchIf(
           (failure) =>
             handoff.confirmingImport === true &&
@@ -1067,6 +1072,7 @@ const make = Effect.gen(function* () {
       threadId: result.success.threadId,
     };
     yield* setHandoff(threadId, "departing", departed, "departed");
+    yield* forkBotHandoff.onDeparted(threadId, forkBot); // fork: bots
     stopRecovering();
     // Either upload may have landed before a reply was lost. Only now can we discard the other.
     const original = handoff.sentBundle?.attachmentId;
@@ -1135,9 +1141,6 @@ const make = Effect.gen(function* () {
           (cause) => new ThreadHandoffError({ reason: "failed", message: cause.message, cause }),
         ),
       );
-      const botRefusal = ForkHandoffGuard.forkRefuseThreadHandoff(records.thread); // fork: bots
-      if (botRefusal !== undefined)
-        return ForkHandoffGuard.forkRefusedHandoffOptions(listed, botRefusal);
       const cwd =
         records.thread.worktreePath ??
         (yield* projects.getById(records.thread.projectId).pipe(
@@ -1269,9 +1272,6 @@ const make = Effect.gen(function* () {
         .getThreadRecords(threadId, ["runs"], { messageRoles: [] })
         .pipe(Effect.mapError(notFound));
       const thread = records.thread;
-      const botRefusal = ForkHandoffGuard.forkRefuseThreadHandoff(thread); // fork: bots
-      if (botRefusal !== undefined)
-        return yield* new ThreadHandoffError({ reason: "refused", message: botRefusal });
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",
@@ -1343,9 +1343,6 @@ const make = Effect.gen(function* () {
         .getThreadRecords(input.threadId, ["runs"])
         .pipe(Effect.mapError(notFound));
       const thread = records.thread;
-      const botRefusal = ForkHandoffGuard.forkRefuseThreadHandoff(thread); // fork: bots
-      if (botRefusal !== undefined)
-        return yield* new ThreadHandoffError({ reason: "refused", message: botRefusal });
       if (thread.archivedAt !== null) {
         return yield* new ThreadHandoffError({
           reason: "refused",
@@ -1555,9 +1552,7 @@ const make = Effect.gen(function* () {
           yield* setHandoff(threadId, "pending", null, "cancel-by-user", handoff.handoffId);
           return;
         }
-        const refusal = // fork: bots
-          ForkHandoffGuard.forkRefuseThreadHandoff(records.thread) ??
-          (yield* ForkHandoffGuard.forkBackgroundWork(threads, threadId));
+        const refusal = yield* ForkHandoffGuard.forkBackgroundWork(threads, threadId); // fork: bots
         if (refusal) {
           yield* failMove(threadId, "pending", ForkHandoffGuard.forkFailedMove(handoff, refusal));
           return;

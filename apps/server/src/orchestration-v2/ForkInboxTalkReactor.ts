@@ -71,6 +71,7 @@ const make = Effect.gen(function* () {
           ON i.thread_id = t.thread_id AND i.type IN ('user_input_request', 'comma_draft')
         WHERE ${input.threadId === null ? sql`1 = 1` : sql`t.thread_id = ${input.threadId}`}
           AND t.deleted_at IS NULL AND json_extract(t.payload_json, '$.botId') IS NOT NULL
+          AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
           AND json_extract(i.payload_json, '$.forkTalk.awaiting') IS NOT NULL
           -- A replaced draft keeps a copy. The card that replaced it has the exchange.
           AND coalesce(json_extract(i.payload_json, '$.draftStatus'), '') <> 'superseded'`.pipe(
