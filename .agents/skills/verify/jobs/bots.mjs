@@ -4,12 +4,9 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-// proof runs this with a home folder of its own; the browser and its driver are in the real one.
-const real = NodeOS.userInfo().homedir;
-process.env.PLAYWRIGHT_BROWSERS_PATH ??= NodePath.join(real, "Library/Caches/ms-playwright");
-const { chromium } = await import(
-  NodePath.join(real, ".cache/proof/tools/node_modules/playwright-core/index.mjs")
-);
+// proof gives this a home folder of its own and, on Linux, another user, so it says where its tools are.
+const tools = process.env.PROOF_TOOLS ?? NodePath.join(NodeOS.homedir(), ".cache/proof/tools");
+const { chromium } = await import(NodePath.join(tools, "node_modules/playwright-core/index.mjs"));
 const pictures = NodePath.join(process.env.WORK, "pictures");
 NodeFS.mkdirSync(pictures, { recursive: true });
 const wrong = [];

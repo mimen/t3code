@@ -1,5 +1,5 @@
 # Fork-only: run scripts/fork/check.sh on trusted branches pushed to this repo
-# using the self-hosted Desktop WSL Linux runner. Never triggered by fork PRs.
+# using the self-hosted Linux runners, Desktop WSL and the i9. Never triggered by fork PRs.
 name: Fork check
 
 on:
@@ -18,7 +18,8 @@ permissions:
 jobs:
   check:
     name: Check
-    runs-on: fork-check
+    # An upstream update has no one waiting to rerun it, so it stays off the shared Desktop WSL.
+    runs-on: ${{ github.ref_name == 'sync/upstream' && 'i9-linux' || 'fork-check' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5

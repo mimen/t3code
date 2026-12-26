@@ -1,6 +1,6 @@
-# Fork-only: every push to main runs scripts/fork/check.sh on the Desktop WSL
-# Linux runner, then builds and signs the release on the Mac Mini, which holds
-# the signing keychain. scripts/fork/release.sh skips a commit that is already released.
+# Fork-only: every push to main runs scripts/fork/check.sh on the i9's Linux
+# runner, then builds and signs the release on the Mac Mini, which holds the
+# signing keychain. scripts/fork/release.sh skips a commit that is already released.
 name: Fork release
 
 on:
@@ -18,7 +18,8 @@ permissions:
 jobs:
   check:
     name: Check
-    runs-on: fork-check
+    # Not fork-check: Desktop WSL has that label too, and other work there can take the memory this needs.
+    runs-on: i9-linux
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5

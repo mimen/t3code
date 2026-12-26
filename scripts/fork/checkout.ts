@@ -368,6 +368,16 @@ export function withFiles<A>(cwd: string, files: ReadonlyMap<string, string>, us
   }
 }
 
+/** 143 and 137 are a runner that something else stopped, on a shared machine nearly always for want of memory. */
+const howItEnded = (run: {
+  readonly error?: Error | undefined;
+  readonly signal?: string | null;
+  readonly status: number | null;
+}) =>
+  run.signal || run.status === 143 || run.status === 137
+    ? `it was stopped from outside (${run.signal ?? run.status}), check whether the machine ran out of memory`
+    : String(run.error ?? run.status);
+
 /** The start of what the runner said went wrong, without its notices and stack trace. */
 const runnerSaid = (output: string) =>
   NodeUtil.stripVTControlCharacters(output)
@@ -468,9 +478,7 @@ export function runTests(
         failed: [],
         skipped: [],
         reasons: new Map(),
-        errors: [
-          `no test ran: ${run.error ?? run.signal ?? run.status}. ${runnerSaid(run.stderr || run.stdout)}`,
-        ],
+        errors: [`no test ran: ${howItEnded(run)}. ${runnerSaid(run.stderr || run.stdout)}`],
         seconds,
       };
     const failed: Array<string> = [];
@@ -508,7 +516,7 @@ export function runTests(
     for (const path of pending) errors.push(`No test ran in ${path}`);
     if (run.signal || run.error || run.status !== (failed.length ? 1 : 0))
       errors.push(
-        `Unexpected test runner exit: ${run.error ?? run.signal ?? run.status}. ${runnerSaid(run.stderr || run.stdout)}`,
+        `Unexpected test runner exit: ${howItEnded(run)}. ${runnerSaid(run.stderr || run.stdout)}`,
       );
     return { passed, failed, skipped, reasons, errors, seconds };
   } finally {
