@@ -420,8 +420,8 @@ interface JsonReport {
     readonly assertionResults: ReadonlyArray<{
       readonly status: string;
       readonly fullName: string;
-      /** One is null when what the test threw has no message. */
-      readonly failureMessages?: ReadonlyArray<string | null>;
+      /** Whatever the test threw as its message: nothing, or an object, when it was no real error. */
+      readonly failureMessages?: ReadonlyArray<unknown>;
     }>;
   }>;
 }
@@ -489,9 +489,11 @@ export function runTests(
         else if (test.status === "skipped") skipped.push(key);
         else if (test.status === "failed") {
           failed.push(key);
-          const said = (test.failureMessages ?? []).flatMap((text) =>
-            text ? [text.trim().split("\n")[0]!] : [],
-          );
+          const said = (test.failureMessages ?? []).flatMap((thrown) => {
+            if (!thrown) return [];
+            const text = typeof thrown === "string" ? thrown : JSON.stringify(thrown);
+            return [text.trim().split("\n")[0]!];
+          });
           reasons.set(key, said.find(isAssertion) ?? said[0] ?? "no reason given");
         }
       }
