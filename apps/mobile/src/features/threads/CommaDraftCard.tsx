@@ -152,20 +152,10 @@ function CommaDraft(props: {
   const [editedInComma, setEditedInComma] = useState(false);
   const [viewing, setViewing] = useState(false);
   // Both surfaces can be mounted at once, so share the guard before dispatch.
-  const run = async (action: ForkCommaDraftAction, clarification?: string) => {
+  const run = async (action: ForkCommaDraftAction) => {
     if (!canAct || appAtomRegistry.get(busyAtom)) return;
     appAtomRegistry.set(busyAtom, true);
     setError(null);
-    if (clarification !== undefined) {
-      const sent =
-        canReply &&
-        clarification.trim().length > 0 &&
-        (await reply(forkBotDraftClarificationMessage(item, clarification)));
-      if (!sent) {
-        appAtomRegistry.set(busyAtom, false);
-        return;
-      }
-    }
     const result = await act({
       environmentId: props.environmentId,
       input: {
@@ -277,7 +267,18 @@ function CommaDraft(props: {
       error={error}
       editedInComma={editedInComma}
       onAction={run}
-      onClarify={canReply && canAct ? (value) => void run({ type: "discard" }, value) : undefined}
+      onClarify={
+        canReply && props.local
+          ? (value) => {
+              if (!value.trim() || appAtomRegistry.get(busyAtom)) return;
+              appAtomRegistry.set(busyAtom, true);
+              setError(null);
+              void reply(forkBotDraftClarificationMessage(item, value)).finally(() => {
+                appAtomRegistry.set(busyAtom, false);
+              });
+            }
+          : undefined
+      }
     />
   );
 }
@@ -460,14 +461,14 @@ function OpenDraft(props: {
           {props.onClarify && (
             <Button
               label={gt`Reply to agent`}
-              disabled={disabled}
+              disabled={props.busy}
               fullWidth
               onPress={() =>
                 Dialog.prompt({
                   title: gt`Reply to agent`,
                   message: item.recipientName || item.recipientAddress,
                   initialValue: "",
-                  confirmText: gt`Reply and discard draft`,
+                  confirmText: gt`Reply to agent`,
                   onConfirm: (value) => props.onClarify?.(value),
                 })
               }
