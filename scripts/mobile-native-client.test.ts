@@ -85,5 +85,22 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, FetchHttpClient.la
         assert.strictEqual(artifact.source, "local");
       }),
     );
+
+    it.effect("resolves the rebranded SproutCodeDev.app iOS dev client from local cache", () =>
+      Effect.gen(function* () {
+        const { fs, path, env, home } = yield* isolatedHome({ T3_NATIVE_CLIENT_BUILD: "remote" });
+        const directory = path.join(
+          home,
+          ".cache/t3code/native-clients/artifacts/ios/development",
+          fingerprint,
+        );
+        yield* fs.makeDirectory(path.join(directory, "SproutCodeDev.app"), { recursive: true });
+        const artifact = yield* resolveArtifact(home, "ios", null, fingerprint).pipe(
+          Effect.provideService(HostProcess.Environment, env),
+        );
+        assert.strictEqual(artifact.source, "local");
+        assert.strictEqual(artifact.file, path.join(directory, "SproutCodeDev.app"));
+      }),
+    );
   },
 );

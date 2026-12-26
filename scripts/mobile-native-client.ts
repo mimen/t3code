@@ -152,7 +152,7 @@ const clientApps = {
     directory: "apps/mobile",
     packageName: "@t3tools/mobile",
     bundleId: { ios: "com.t3tools.t3code.dev", android: "com.t3tools.t3code.dev" },
-    artifactNames: { ios: "T3CodeDev.app", android: "app-debug.apk" },
+    artifactNames: { ios: "SproutCodeDev.app", android: "app-debug.apk" }, // fork: branding
     variant: "development",
     install: "vp run mobile:install",
     next: "start Metro with vp run dev:client",
@@ -809,9 +809,9 @@ const buildExpo = Effect.fn("nativeClient.buildExpo")(function* (
     [
       "xcodebuild",
       "-workspace",
-      path.join(app, "ios/T3CodeDev.xcworkspace"),
+      path.join(app, "ios/SproutCodeDev.xcworkspace"), // fork: branding
       "-scheme",
-      "T3CodeDev",
+      "SproutCodeDev", // fork: branding
       ...simulatorBuild,
       "-derivedDataPath",
       output,
