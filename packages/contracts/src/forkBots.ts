@@ -260,7 +260,7 @@ export function activeForkBotLimit(thread: {
 }
 
 /** How many inbox messages a bot thread holds, when it auto-wakes while idle, and how long each may be. */
-export const FORK_BOT_INBOX_MAX_MESSAGES = 50;
+export const FORK_BOT_INBOX_MAX_MESSAGES = 120;
 export const FORK_BOT_INBOX_AUTO_WAKE_THRESHOLD = 15;
 export const FORK_BOT_INBOX_MESSAGE_MAX_LENGTH = 8_000;
 

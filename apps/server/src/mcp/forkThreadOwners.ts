@@ -1,4 +1,6 @@
 import { CommandId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ForkBotId } from "@t3tools/contracts/forkBots";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -7,16 +9,19 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { forkBotToSet } from "../orchestration-v2/ForkBots.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
-import { loadCaller, unavailable } from "./threadAccess.ts";
+import { dispatchFailure, loadCaller, unavailable } from "./threadAccess.ts";
 
-/** fork: bots. A thread a bot thread launches is that bot's to follow. */
+/** fork: bots. A thread a bot thread launches is that bot's to follow, unless it is a bot thread itself. */
 export const forkOwnLaunchedThreads = Effect.fn("mcp.forkOwnLaunchedThreads")(function* (
   threadIds: ReadonlyArray<ThreadId>,
 ) {
   const { threads, caller } = yield* loadCaller();
   if (!caller?.botId) return;
   for (const threadId of threadIds) {
+    const target = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (target?.botId) continue;
     yield* threads
       .dispatch({
         type: "thread.owner.set",
@@ -37,9 +42,16 @@ export const forkOwnLaunchedThreads = Effect.fn("mcp.forkOwnLaunchedThreads")(fu
 });
 
 /** fork: bots. The owner an owner action names, once it is confirmed to be a live bot thread. */
-export const forkOwnerToSet = Effect.fn("mcp.forkOwnerToSet")(function* (
+const forkOwnerToSet = Effect.fn("mcp.forkOwnerToSet")(function* (
   ownerThreadId: ThreadId | undefined,
+  target?: { readonly botId?: string | null | undefined },
 ) {
+  if (target?.botId) {
+    return yield* new OrchestratorMcpFailure({
+      code: "invalid_request",
+      message: "A bot thread cannot have an owner.",
+    });
+  }
   if (ownerThreadId === undefined) {
     return yield* new OrchestratorMcpFailure({
       code: "invalid_request",
@@ -55,6 +67,84 @@ export const forkOwnerToSet = Effect.fn("mcp.forkOwnerToSet")(function* (
     });
   }
   return owner.id;
+});
+
+type ForkOrganizeAction =
+  | "set_bot"
+  | "clear_bot"
+  | "set_owner"
+  | "clear_owner"
+  | "add_owner"
+  | "remove_owner";
+
+const FORK_ORGANIZE_ACTIONS = new Set<string>([
+  "set_bot",
+  "clear_bot",
+  "set_owner",
+  "clear_owner",
+  "add_owner",
+  "remove_owner",
+]);
+
+/** fork: bots. Actions on `t3_thread_organize` that belong to the fork's bot and owner model. */
+export function isForkOrganizeAction(action: string): action is ForkOrganizeAction {
+  return FORK_ORGANIZE_ACTIONS.has(action);
+}
+
+export const forkOrganize = Effect.fn("mcp.forkOrganize")(function* (
+  threads: Pick<ThreadManagementService["Service"], "dispatch">,
+  action: ForkOrganizeAction,
+  input: {
+    readonly botId?: ForkBotId | undefined;
+    readonly ownerThreadId?: ThreadId | undefined;
+  },
+  common: { readonly commandId: CommandId; readonly threadId: ThreadId },
+  target: { readonly botId?: string | null | undefined },
+) {
+  let command: OrchestrationV2Command;
+  switch (action) {
+    case "set_bot":
+      command = { ...common, type: "thread.bot.set", botId: yield* forkBotToSet(input) };
+      break;
+    case "clear_bot":
+      command = { ...common, type: "thread.bot.set", botId: null };
+      break;
+    case "set_owner":
+      command = {
+        ...common,
+        type: "thread.owner.set",
+        ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId, target),
+      };
+      break;
+    case "add_owner":
+      command = {
+        ...common,
+        type: "thread.owner.edit",
+        change: "add",
+        ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId, target),
+      };
+      break;
+    case "remove_owner":
+      // Not checked to be live: a deleted bot must still come off.
+      if (input.ownerThreadId === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "This action needs `ownerThreadId`.",
+        });
+      }
+      command = {
+        ...common,
+        type: "thread.owner.edit",
+        change: "remove",
+        ownerBotThreadId: input.ownerThreadId,
+      };
+      break;
+    case "clear_owner":
+      command = { ...common, type: "thread.owner.set", ownerBotThreadId: null };
+      break;
+  }
+  const result = yield* threads.dispatch(command).pipe(Effect.mapError(dispatchFailure));
+  return { sequence: result.sequence };
 });
 
 type OwnedRow = { readonly threadId: ThreadId; readonly archived: number };

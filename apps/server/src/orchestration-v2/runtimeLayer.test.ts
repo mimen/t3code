@@ -3416,6 +3416,14 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
       assert.equal(botShell.botId, "needs-you");
       assert.isUndefined(botShell.ownerBotThreadId);
       assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.ownerBotThreadId);
+      yield* orchestrator.dispatch({
+        type: "thread.owner.set",
+        commandId: CommandId.make("runtime-layer-lifecycle-owner-set-on-bot"),
+        threadId,
+        ownerBotThreadId: ThreadId.make("bot-designer"),
+      });
+      assert.isUndefined(shellOf(yield* orchestrator.getShellSnapshot()).ownerBotThreadId);
+      assert.isNull((yield* orchestrator.getThreadProjection(threadId)).thread.ownerBotThreadId);
       assert.equal(
         DateTime.toEpochMillis(botShell.updatedAt),
         DateTime.toEpochMillis(untaggedShell.updatedAt),

@@ -56,6 +56,15 @@ describe("forkBotInboxSend", () => {
 
   it.effect("refuses a thread with no bot, a long message, and a full inbox", () =>
     Effect.gen(function* () {
+      assert.strictEqual(FORK_BOT_INBOX_MAX_MESSAGES, 120);
+      const room = yield* send({
+        botInbox: Array.from({ length: 100 }, (_, index) => ({
+          messageId: `message:room-${index}`,
+          text: "old",
+          sentAt: "2026-12-01T10:00:00.000Z",
+        })),
+      });
+      assert.strictEqual(room.result._tag, "Success");
       const reasons = [
         yield* send({ botId: null }),
         yield* send({}, "x".repeat(8_001)),

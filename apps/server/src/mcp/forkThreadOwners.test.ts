@@ -1,10 +1,12 @@
 import { assert, it } from "@effect/vitest";
-import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { applyForkBotThreadCommand } from "../orchestration-v2/forkBotThreadCommands.ts";
 import type { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ForkThreadOwners from "./forkThreadOwners.ts";
@@ -62,6 +64,57 @@ it.layer(Layer.provideMerge(ForkThreadOwners.layer, SqlitePersistence.layerMemor
         ]);
       }),
     );
+
+    it("ignores setting or adding owners on a bot thread, while still clearing legacy ones", () => {
+      const now = DateTime.makeUnsafe("2026-12-24T12:00:00.000Z");
+      const botThread = {
+        id: ThreadId.make("bot:target"),
+        botId: "budget",
+        ownerBotThreadId: ThreadId.make("bot:legacy"),
+        coOwnerBotThreadIds: [ThreadId.make("bot:legacy-co")],
+      } as unknown as OrchestrationV2AppThread;
+
+      const afterSet = applyForkBotThreadCommand(
+        botThread,
+        {
+          type: "thread.owner.set",
+          commandId: CommandId.make("cmd:set"),
+          threadId: botThread.id,
+          ownerBotThreadId: ThreadId.make("bot:new"),
+        },
+        undefined,
+        now,
+      );
+      assert.strictEqual(afterSet, botThread);
+
+      const afterAdd = applyForkBotThreadCommand(
+        botThread,
+        {
+          type: "thread.owner.edit",
+          commandId: CommandId.make("cmd:add"),
+          threadId: botThread.id,
+          change: "add",
+          ownerBotThreadId: ThreadId.make("bot:new"),
+        },
+        undefined,
+        now,
+      );
+      assert.strictEqual(afterAdd, botThread);
+
+      const afterClear = applyForkBotThreadCommand(
+        botThread,
+        {
+          type: "thread.owner.set",
+          commandId: CommandId.make("cmd:clear"),
+          threadId: botThread.id,
+          ownerBotThreadId: null,
+        },
+        undefined,
+        now,
+      );
+      assert.isNull(afterClear.ownerBotThreadId);
+      assert.deepStrictEqual(afterClear.coOwnerBotThreadIds, []);
+    });
   },
 );
 

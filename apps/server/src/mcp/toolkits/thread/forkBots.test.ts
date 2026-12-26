@@ -571,6 +571,27 @@ it.effect("set_owner hands a thread to a live bot thread, and clear_owner takes 
   }).pipe(Effect.provide(withServer(dispatched)));
 });
 
+it.effect("set_owner and add_owner refuse a bot thread, while clear_owner still clears", () => {
+  const dispatched: Array<OrchestrationV2ServerCommand> = [];
+  return Effect.gen(function* () {
+    const set = yield* organize({ action: "set_owner", ownerThreadId: "bot:cfo" }, listing);
+    expect(declaredFailure(set)).toMatchObject({
+      code: "invalid_request",
+      message: "A bot thread cannot have an owner.",
+    });
+    const added = yield* organize({ action: "add_owner", ownerThreadId: "bot:cfo" }, listing);
+    expect(declaredFailure(added)).toMatchObject({
+      code: "invalid_request",
+      message: "A bot thread cannot have an owner.",
+    });
+    const cleared = yield* organize({ action: "clear_owner" }, listing);
+    expect(cleared.isError).toBe(false);
+    expect(dispatched).toMatchObject([
+      { type: "thread.owner.set", threadId, ownerBotThreadId: null },
+    ]);
+  }).pipe(Effect.provide(withServer(dispatched, "needs-you")));
+});
+
 it.effect("t3_pending_request list excludes non-blocking message-mode Inbox requests", () => {
   const createdAt = DateTime.makeUnsafe(0);
   const requests: ReadonlyArray<OrchestrationV2RuntimeRequest> = [

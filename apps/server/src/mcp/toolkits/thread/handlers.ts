@@ -39,8 +39,7 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
-import { forkBotToSet } from "../../../orchestration-v2/ForkBots.ts"; // fork: bots
-import { forkOwnerToSet } from "../../forkThreadOwners.ts"; // fork: bots
+import { forkOrganize, isForkOrganizeAction } from "../../forkThreadOwners.ts"; // fork: bots
 import { forkBotStatusHandler } from "./forkBotStatus.ts"; // fork: bots
 
 function cutQueuedText(text: string, limit: number) {
@@ -528,6 +527,10 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .closeThread({ ...common, action: input.action, byOwnAgent })
           .pipe(Effect.mapError(dispatchFailure));
       }
+      if (isForkOrganizeAction(input.action)) {
+        // fork: bots
+        return yield* forkOrganize(threads, input.action, input, common, projection.thread);
+      }
       let command: OrchestrationV2Command;
       switch (input.action) {
         case "snooze":
@@ -543,40 +546,6 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           break;
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
-          break;
-        // fork: bots
-        case "set_bot":
-          command = { ...common, type: "thread.bot.set", botId: yield* forkBotToSet(input) };
-          break;
-        case "clear_bot": // fork: bots
-          command = { ...common, type: "thread.bot.set", botId: null };
-          break;
-        case "set_owner": // fork: bots
-          command = {
-            ...common,
-            type: "thread.owner.set",
-            ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId),
-          };
-          break;
-        case "add_owner": // fork: collab
-          command = {
-            ...common,
-            type: "thread.owner.edit",
-            change: "add",
-            ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId),
-          };
-          break;
-        case "remove_owner": // fork: collab
-          // Not checked to be live: a deleted bot must still come off.
-          command = {
-            ...common,
-            type: "thread.owner.edit",
-            change: "remove",
-            ownerBotThreadId: yield* required(input.ownerThreadId, "ownerThreadId"),
-          };
-          break;
-        case "clear_owner": // fork: bots
-          command = { ...common, type: "thread.owner.set", ownerBotThreadId: null };
           break;
         case "pin": {
           // Always send a key, as the client does: the reducer ignores it for a

@@ -172,8 +172,7 @@ import * as Stream from "effect/Stream";
 import * as ForkBotLimits from "./ForkBotLimits.ts"; // fork: bots
 import * as Fork from "./ForkOrchestrator.ts"; // fork: bots, inbox, collab
 import { checkedBotReport } from "./ForkTaskGate.ts"; // fork: inbox
-import { forkBotInbox, forkBotSnoozeItem } from "@t3tools/contracts/forkBots"; // fork: bots
-import { editForkOwners, forkOwnerFields } from "@t3tools/contracts/forkCollab"; // fork: collab
+import { applyForkBotThreadCommand, isForkBotThreadCommand } from "./forkBotThreadCommands.ts"; // fork: bots
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
@@ -6305,6 +6304,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           )
         : undefined;
     const updatedThread: OrchestrationV2AppThread = (() => {
+      if (isForkBotThreadCommand(command)) {
+        // fork: bots
+        return applyForkBotThreadCommand(thread, command, report, now);
+      }
       switch (command.type) {
         case "thread.archive":
           return {
@@ -6458,32 +6461,6 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : current.filter((tag) => tag !== command.tag),
           };
         }
-        // fork: bots
-        case "thread.bot.set":
-          return {
-            ...thread,
-            botId: command.botId,
-            botReport: command.botId === thread.botId ? thread.botReport : null,
-            botChatAt: command.botId === thread.botId ? thread.botChatAt : null,
-            ...(command.botId === null ? {} : forkOwnerFields([])),
-          };
-        case "thread.bot.report":
-          return { ...thread, botReport: report };
-        case "thread.bot.item.snooze": // fork: bots
-          return thread.botReport
-            ? { ...thread, botReport: forkBotSnoozeItem(thread.botReport, command, now) }
-            : thread;
-        case "thread.bot.inbox": // fork: bots
-          return { ...thread, botInbox: forkBotInbox(thread.botInbox, command, now) };
-        case "thread.owner.set": // fork: bots
-          return {
-            ...thread,
-            ...forkOwnerFields(command.ownerBotThreadId === null ? [] : [command.ownerBotThreadId]),
-          };
-        case "thread.owner.edit": // fork: collab
-          return thread.botId ? thread : { ...thread, ...editForkOwners(thread, command) };
-        case "thread.bot.reply": // fork: bots
-          return { ...thread, botReply: command.reply };
         case "thread.mark-unread": {
           // Retire the wake before rewinding the visit, preserving its settlement timer.
           const snoozeExpired =
