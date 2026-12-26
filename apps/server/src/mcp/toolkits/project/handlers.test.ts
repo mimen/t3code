@@ -8,6 +8,7 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
+import { messageIsOneShot } from "@t3tools/shared/forkOneShot"; // fork: one-shot
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -536,6 +537,27 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+    }),
+  ),
+);
+
+// fork: one-shot
+it.effect("a launch settles its thread when done only when asked to", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, call } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+      });
+      const thread = { projectId, title: "Folder", message: "Rename the folder.", modelSelection };
+      yield* call("t3_thread_launch", { ...thread, settleWhenDone: true });
+      yield* call("t3_thread_launch", thread);
+
+      expect(launched.map((launch) => messageIsOneShot(launch.initialMessage?.context))).toEqual([
+        true,
+        false,
+      ]);
     }),
   ),
 );

@@ -46,6 +46,7 @@ import {
   userInputDrafts,
   userInputDraftsAtom,
 } from "../../state/threadRequests.ts";
+import { useQueuedRunEdit } from "../../state/threadRun.ts";
 import { environmentThreadDetails } from "../../state/threads.ts";
 import { showAlert } from "../../ui/uikit.ts";
 import { focusComposer } from "./Composer.tsx";
@@ -78,9 +79,9 @@ function openCards(rows: readonly Card[]) {
 export function useForkQuestions(input: {
   readonly ref: ScopedThreadRef;
   readonly requests: PendingThreadRequests | null;
-  readonly editingQueued: boolean;
 }) {
   const { ref, requests } = input;
+  const editingQueued = useQueuedRunEdit(ref) !== null;
   const m = useMessages();
   const threadKey = scopedThreadKey(ref);
   const reply = useAtomValue(questionReplies.replyAtom(threadKey));
@@ -113,10 +114,10 @@ export function useForkQuestions(input: {
         reply,
         sent,
         responding: (requestId) => responding[requestId] === true,
-        composerTaken: (requests?.approvals.length ?? 0) > 0 || input.editingQueued,
+        composerTaken: (requests?.approvals.length ?? 0) > 0 || editingQueued,
         nowMs,
       }),
-    [ref, userInputs, reply, sent, responding, requests, input.editingQueued, nowMs],
+    [ref, userInputs, reply, sent, responding, requests, editingQueued, nowMs],
   );
   const { attached } = open;
   const latest = useRef(open);
@@ -200,7 +201,7 @@ export function useForkQuestions(input: {
     if (questionsKey !== null) actions.sync();
   }, [questionsKey, actions]);
   const draftKey =
-    attached && !input.editingQueued
+    attached && !editingQueued
       ? replyDraftKey(ref, { requestId: attached.requestId, questionId: attached.questions[0]!.id })
       : null;
   useLayoutEffect(() => {

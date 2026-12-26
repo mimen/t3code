@@ -13,7 +13,6 @@ import {
 import type { ImageLoader } from "nitro-ui-renderer/hybrids";
 
 import { sourceControlMarks } from "../features/settings/sourceControlIcons/index.ts";
-import { forkInboxSymbols } from "./icons/forkInboxSymbols.ts"; // fork: inbox
 import { fileIcons, glyphIcons } from "./icons/index.ts";
 import { PIERRE_ICON_PAD, pierreSymbolIcons } from "./icons/pierreSymbols.ts";
 import { preloadSymbols } from "./uikit.ts";
@@ -184,8 +183,7 @@ function IconView(props: {
       />
     );
   }
-  const customImage: ImageLoader | undefined =
-    mark?.image ?? glyphIcons[name] ?? forkInboxSymbols[name]; // fork: inbox
+  const customImage: ImageLoader | undefined = mark?.image ?? glyphIcons[name];
   if (customImage === undefined) {
     return (
       <NativeSymbolIcon

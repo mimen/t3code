@@ -216,7 +216,7 @@ export function ProviderAccount(props: {
   readonly signInKey?: ProviderSignInKeyRow | null;
   readonly provider: ServerProvider;
 }) {
-  const { environmentId, provider, always = false, signInKey = null, inbox } = props; // fork: inbox
+  const { environmentId, provider, always = false, signInKey = null } = props;
   const m = useMessages();
   const instanceId = provider.instanceId;
   const target = { environmentId, input: { instanceId } };
@@ -287,12 +287,12 @@ export function ProviderAccount(props: {
     provider.installed;
   const signOutOfAgent = canSignOutOfAcpAgent(provider);
   const canSignOut =
-    !inbox &&
+    !props.inbox && // fork: inbox
     !active &&
     (signOutOfAgent ||
       (signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) === true));
   const signOutBlocked =
-    active || inbox /* fork: inbox */ ? null : providerSignOutBlocked(provider);
+    active || props.inbox /* fork: inbox */ ? null : providerSignOutBlocked(provider);
   const agentAction = active ? undefined : provider.auth.action;
   const documentationUrl = needsExternalSetup ? provider.setup?.documentationUrl : undefined;
   const disabled = pending || authError !== null || discovering || state === null;
@@ -360,7 +360,7 @@ export function ProviderAccount(props: {
         serverEnvironment.startProviderAuth,
         {
           environmentId,
-          input: { instanceId, ...(methodId ? { methodId } : {}), ...forkSignInInput(inbox) },
+          input: { instanceId, ...(methodId ? { methodId } : {}), ...forkSignInInput(props.inbox) },
         }, // fork: inbox
       ),
     );

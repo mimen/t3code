@@ -1,4 +1,3 @@
-// fork: branding
 import { normalizeProviderAccentColor } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   collectLimitAccounts,
@@ -190,7 +189,7 @@ function subscriptionUsageText(
   maxHiddenWindows: number,
 ): SubscriptionUsageText {
   return {
-    refresh: resolve(msg`Open ${{ app: "SproutCode" }} to refresh`),
+    refresh: resolve(msg`Open ${{ app: "T3" }} to refresh`),
     noSessionLimit: resolve(msg("No session limit reported")),
     noWeeklyLimit: resolve(msg("No weekly limit reported")),
     subscriptionRemaining: resolve(msg("Subscription remaining")),
@@ -200,10 +199,10 @@ function subscriptionUsageText(
     ),
     left: resolve(msg({ context: "follows a bold percentage, as in 40% left" })`left`),
     notApplicable: resolve(msg({ context: "no usage limit for the chosen period" })`N/A`),
-    openApp: resolve(msg`Open ${{ app: "SproutCode" }}`),
+    openApp: resolve(msg`Open ${{ app: "T3" }}`),
     noLimits: resolve(msg("No subscription limits available.")),
     asOf: resolve(msg`As of ${{ time: "{time}" }}`),
-    tapToConnect: resolve(msg`Tap to connect in ${{ app: "SproutCode" }}`),
+    tapToConnect: resolve(msg`Tap to connect in ${{ app: "T3" }}`),
     providerAccessibility: resolve(
       // oxlint-disable-next-line t3code/no-untranslated-copy -- placeholders the widget fills in
       msg`${{ provider: "{provider}" }}. ${{ detail: "{detail}" }}.`,
@@ -219,8 +218,8 @@ function subscriptionUsageText(
           msg`${plural(
             { count: index + 1 },
             {
-              one: part`${{ count: index + 1 }} more in ${{ app: "SproutCode" }}`,
-              other: part`${{ count: index + 1 }} more in ${{ app: "SproutCode" }}`,
+              one: part`${{ count: index + 1 }} more in ${{ app: "T3" }}`,
+              other: part`${{ count: index + 1 }} more in ${{ app: "T3" }}`,
             },
           )}`,
         ),
@@ -287,7 +286,7 @@ function subscriptionUsageProps(
           name,
           colors,
           detail: !fresh
-            ? resolve(msg`Open ${{ app: "SproutCode" }} to refresh`)
+            ? resolve(msg`Open ${{ app: "T3" }} to refresh`)
             : pool.accounts.length > 1
               ? resolve(
                   msg`${plural(

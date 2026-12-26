@@ -8,7 +8,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { themeColorWithAlpha } from "@t3tools/shared/mobileTheme";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useForkBot } from "../../state/forkBots.ts";
 import { environmentThreadShells } from "../../state/threads.ts";
 import { Icon } from "../../ui/Icon.tsx";
@@ -42,6 +42,26 @@ export function ForkThreadBotMark(props: {
   readonly botId: string;
 }) {
   return <ForkBotIcon bot={useForkBot(props.environmentId, props.botId)} />;
+}
+
+const TITLE_LAYOUT = {
+  flexDirection: "row" as const,
+  alignItems: "center" as const,
+  gap: 8,
+  flexShrink: 1,
+};
+/** A row's title with its bot's icon before it. */
+export function ForkBotTitle(props: {
+  readonly environmentId: EnvironmentId;
+  readonly botId: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <View layout={TITLE_LAYOUT}>
+      <ForkThreadBotMark environmentId={props.environmentId} botId={props.botId} />
+      {props.children}
+    </View>
+  );
 }
 
 const CHIP_LAYOUT = {

@@ -2,10 +2,12 @@ import { useAtomValue } from "@effect/atom-react";
 import { isForkCommaDraftSnoozed } from "@t3tools/client-runtime/state/fork-bots";
 import {
   forkInboxSelection,
+  type PendingThreadRequests,
   type ThreadPendingUserInput,
 } from "@t3tools/client-runtime/state/thread-requests";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react-native";
@@ -14,12 +16,19 @@ import * as Dialog from "../components/ui/Dialog";
 import { useThreadListNow } from "../features/threads/use-thread-list-now";
 import { appAtomRegistry } from "./atom-registry";
 import { refreshForkWaiting } from "./fork-inbox";
+import { withoutReplyMirror } from "./fork-question-replies";
 import { serverEnvironment } from "./server";
 import { readEnvironmentScope, useEnvironmentScope } from "./session";
 import { environmentThreadDetails, threadEnvironment } from "./threads";
 import { useAtomCommand } from "./use-atom-command";
 
 type Thread = { readonly environmentId: EnvironmentId; readonly id: ThreadId };
+/** The thread to answer for, its open requests, and whether an Inbox page shows only the first. */
+export type ForkRequestSource = [
+  thread: (Thread & { readonly modelSelection?: ModelSelection }) | null,
+  requests: PendingThreadRequests | null | undefined,
+  first?: boolean,
+];
 const updating = Atom.family((_key: string) => Atom.make<RuntimeRequestId | null>(null));
 const empty: readonly OrchestrationV2ProjectedTurnItem[] = [];
 const noItems = Atom.make(empty);
@@ -128,7 +137,8 @@ export function useForkQuestionSelection(
     refreshForkWaiting(environmentId);
   };
   return {
-    request,
+    /** What can be answered now, the question on show first. */
+    active,
     updatingId,
     canSubmit: () =>
       thread !== null &&
@@ -177,4 +187,29 @@ export function useForkQuestionSelection(
         : undefined,
     },
   };
+}
+
+/** What the request hook hands out beyond upstream's fields, or in place of one of them. */
+export function forkRequestFields<Choice extends readonly unknown[], Dismissed>(
+  selection: ReturnType<typeof useForkQuestionSelection>,
+  upstream: {
+    readonly respondingUserInputId: RuntimeRequestId | null;
+    readonly onSelectUserInputOption: (...choice: Choice) => void;
+    readonly onDismissUserInput: () => Promise<Dismissed | undefined>;
+  },
+) {
+  const respondingUserInputId = upstream.respondingUserInputId ?? selection.updatingId;
+  const inboxBar = {
+    ...selection.inboxBar,
+    responding: respondingUserInputId === selection.active[0]?.requestId,
+  };
+  const instead: Partial<typeof upstream> = {
+    respondingUserInputId,
+    // Moving the files clears the draft the typed answer is also in.
+    onSelectUserInputOption: (...choice) =>
+      withoutReplyMirror(() => upstream.onSelectUserInputOption(...choice)),
+    onDismissUserInput: async () =>
+      selection.canSubmit() ? upstream.onDismissUserInput() : undefined,
+  };
+  return { inboxBar, ...instead };
 }

@@ -10,10 +10,10 @@ import {
   useHiddenNavigationTabs,
 } from "./navigation-tabs";
 import { useWorkspaceTabs } from "./WorkspaceTabsContext";
+import { FORK_BOTS_TAB_ICON } from "./forkBotsTabIcon"; // fork: bots-tab
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
-import { FORK_BOTS_TAB_ICON } from "./forkBotsTabIcon"; // fork: bots-tab
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");

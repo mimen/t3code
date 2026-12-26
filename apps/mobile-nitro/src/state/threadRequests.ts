@@ -1,4 +1,4 @@
-import { answerDraftKey } from "./forkAnswerKey.ts"; // fork: inbox
+import { currentInput, forkRevisionOf } from "./forkCurrentInput.ts"; // fork: inbox
 import { questionReplies } from "./forkQuestionReplies.ts"; // fork: inbox
 import {
   buildPendingUserInputAnswers,
@@ -20,13 +20,12 @@ import {
   type ThreadPendingUserInput,
   type ThreadUserInputQuestion,
   unsentCustomAnswers,
+  userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import * as Atom from "effect/reactivity/Atom";
 
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth"; // fork: inbox
-import { readEnvironmentScope } from "./server.ts"; // fork: inbox
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
 import { readComposerDraft, waitForComposerDraftsLoaded } from "./composerDrafts.ts";
 import { appAtomRegistry } from "./registry.ts";
@@ -76,7 +75,10 @@ export function userInputDrafts(
   ref: ThreadRef,
   request: ThreadPendingUserInput,
 ): Record<string, PendingUserInputDraftAnswer> {
-  return seedUserInputDraftAnswers(request.questions, drafts[answerDraftKey(ref, request)] ?? {});
+  return seedUserInputDraftAnswers(
+    request.questions,
+    drafts[userInputDraftKey(ref.environmentId, ref.threadId, request.requestId)] ?? {},
+  );
 }
 
 function updateDraft(
@@ -86,7 +88,7 @@ function updateDraft(
   change: (draft: PendingUserInputDraftAnswer | undefined) => PendingUserInputDraftAnswer,
 ) {
   const all = appAtomRegistry.get(userInputDraftsAtom);
-  const key = answerDraftKey(ref, request);
+  const key = userInputDraftKey(ref.environmentId, ref.threadId, request.requestId);
   const seeded = userInputDrafts(all, ref, request)[question.id];
   appAtomRegistry.set(userInputDraftsAtom, {
     ...all,
@@ -183,23 +185,12 @@ export async function declineForSend(
   return declinePendingApprovals(approvals, respond);
 }
 
-// fork: inbox — a stale native tap must not answer a revised or sleeping question.
-export function currentInput(ref: ThreadRef, request: ThreadPendingUserInput) {
-  if (!readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)) return false;
-  const revision = request.questions[0]?.forkRevision;
-  if (revision === undefined) return true;
-  const current = appAtomRegistry
-    .get(environmentThreadDetails.pendingRequestsAtom(ref))
-    ?.userInputs.find((entry) => entry.requestId === request.requestId)?.questions[0];
-  return (
-    current?.forkRevision === revision &&
-    (!current.forkSnoozedUntil || Date.parse(current.forkSnoozedUntil) <= Date.now())
-  );
-}
 export function submitUserInput(ref: ThreadRef, request: ThreadPendingUserInput) {
   if (!currentInput(ref, request)) return Promise.resolve(undefined); // fork: inbox
-  const drafts = userInputDrafts(appAtomRegistry.get(userInputDraftsAtom), ref, request);
-  const answers = buildPendingUserInputAnswers(request.questions, drafts);
+  const answers = buildPendingUserInputAnswers(
+    request.questions,
+    userInputDrafts(appAtomRegistry.get(userInputDraftsAtom), ref, request),
+  );
   if (answers === null || request.responseCapability === "not_resumable") {
     return Promise.resolve(undefined);
   }
@@ -228,11 +219,7 @@ export function dismissUserInput(ref: ThreadRef, request: ThreadPendingUserInput
   return whileResponding(request.requestId, () =>
     runAtomCommand(appAtomRegistry, threadEnvironment.dismissUserInput, {
       environmentId: ref.environmentId,
-      input: {
-        threadId: ref.threadId,
-        requestId: request.requestId,
-        forkRevision: request.questions[0]?.forkRevision,
-      }, // fork: inbox
+      input: { threadId: ref.threadId, requestId: request.requestId, ...forkRevisionOf(request) }, // fork: inbox
     }),
   );
 }

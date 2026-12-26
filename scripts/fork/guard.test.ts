@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 
 import { describe, expect, it } from "vite-plus/test";
 
+import { besideRules } from "./beside.ts";
 import { guard } from "./guard.ts";
 import { resolveImports } from "./resolveImports.ts";
 import { readsSource, ruleProblems } from "./rules.ts";
@@ -291,10 +292,14 @@ describe("contributing a fork hook", () => {
 
   it("rejects a fork test that no feature names, since no release would run it", () => {
     using repo = new Repo();
+    const theirs = "it('trims', () => {});\n";
+    repo.commit({ "apps/a.test.ts": theirs }, "upstream 0");
     repo.setUp({}, {});
-    repo.commit({ "apps/forkLost.test.ts": "it('works', () => {});\n" }, "add a test");
+    const own = "it('works', () => {}); // fork: bots\n";
+    repo.commit({ "apps/forkLost.test.ts": own, "apps/a.test.ts": theirs + own }, "add two tests");
     expect(problems(repo)).toMatchObject([
       { where: "apps/forkLost.test.ts", problem: expect.stringContaining("no feature names it") },
+      { where: "apps/a.test.ts", problem: expect.stringContaining("no feature names the file") },
     ]);
   });
 
@@ -340,7 +345,8 @@ describe("contributing a fork hook", () => {
 
   it("lets a fork test be rewritten, and asks why when one is deleted", () => {
     using repo = new Repo();
-    const file = "apps/a.test.ts";
+    // A feature names this file.
+    const file = "packages/provider-pi/src/server/mcpExtensionSource.test.ts";
     const upstream = 'it("trims", () => {\n  expect(open(" x ")).toBe("x");\n});\n';
     const own = (name: string, body: string) =>
       `${upstream}it("${name}", () => {\n  ${body}\n});\n`;
@@ -409,6 +415,24 @@ describe("an update that threw away something of upstream's", () => {
     expect(missing(repo, forkHead)).toHaveLength(1);
   });
 
+  it("names an older upstream line that went with the update", () => {
+    using repo = new Repo();
+    const { forkHead } = repo.setUp({}, next);
+    const old = "  const title = threadId.trim();\n";
+    repo.update({ ...next, "apps/a.ts": next["apps/a.ts"]!.replace(old, "") });
+    const [found] = missing(repo, forkHead);
+    expect(found).toMatchObject({ path: "apps/a.ts:2", lines: [old.trimEnd()] });
+  });
+
+  it("knows the fork's own line again in a file upstream moved it to", () => {
+    using repo = new Repo();
+    const own = (text: string) => text.replace("threadId.trim()", "botTitle(threadId)");
+    const code = UPSTREAM["apps/a.ts"]!;
+    const { forkHead } = repo.setUp({ "apps/a.ts": own(code) }, { "apps/moved.ts": code });
+    repo.update({ "apps/moved.ts": own(code).replace("  return title;\n", "") });
+    expect(missing(repo, forkHead).map(({ lines }) => lines)).toEqual([["  return title;"]]);
+  });
+
   it("shows a repair afterwards", () => {
     using repo = new Repo();
     using origin = new Repo();
@@ -434,6 +458,43 @@ describe("an update that threw away something of upstream's", () => {
     expect(answersIn(clone.dir, repo.dir, first)).toEqual([]);
     clone.git("fetch", "-q", "--no-tags", repo.dir, "+upstream:refs/remotes/upstream/main");
     expect(answersIn(clone.dir, repo.dir, first)).toHaveLength(2);
+  });
+});
+
+describe("upstream's new code beside a fork rule", () => {
+  const boundary = (rule: string) =>
+    `import { isSide } from "./b.ts";\nexport const boundary = (run: string) =>\n  ${rule};\n`;
+  const start = {
+    "apps/b.ts": "export const isSide = (run: string) => run !== '';\n",
+    "apps/c.ts": boundary("isSide(run)"),
+  };
+  const retired = (rule: string) => `\nexport const retired = (run: string) =>\n  ${rule};\n`;
+  const fork = "!isBot(run) && isSide(run)";
+  const update = (merged: string) => {
+    const repo = new Repo();
+    repo.commit({ ...UPSTREAM, ...start }, "upstream 1");
+    repo.git("branch", "upstream");
+    const before = repo.commit({ "apps/c.ts": boundary(fork) }, "fork: bots are never a side run");
+    repo.git("checkout", "-q", "upstream");
+    repo.commit({ "apps/c.ts": boundary("isSide(run)") + retired("isSide(run)") }, "upstream 2");
+    repo.git("checkout", "-q", "main");
+    repo.git("merge", "-q", "--no-commit", "-s", "ours", "upstream");
+    repo.commit({ "apps/c.ts": boundary(fork) + retired(merged) }, "Merge upstream 2");
+    return Object.assign(repo, {
+      found: () => besideRules(repo.dir, { before, after: "HEAD", upstream: "upstream" }),
+    });
+  };
+
+  it("is named until the rule stands there too, or a commit message says why not", () => {
+    using missed = update("isSide(run)");
+    const [found] = missed.found();
+    expect(found).toMatchObject({ name: "isSide", rules: ["apps/c.ts:3"] });
+    expect(found!.places).toEqual(["apps/c.ts:6  isSide(run);"]);
+    missed.commit({}, `note\n\nRule-Checked: ${found!.id} a bot never gets to this list`);
+    expect(missed.found()).toEqual([]);
+
+    using applied = update(fork);
+    expect(applied.found()).toEqual([]);
   });
 });
 

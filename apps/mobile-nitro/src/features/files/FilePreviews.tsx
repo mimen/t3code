@@ -472,7 +472,6 @@ export function ImagePreviewScreen() {
         environmentId={params.environmentId}
         items={params.items}
         initialIndex={params.initialIndex ?? 0}
-        forkChoice={params.forkChoice} // fork: inbox
       />
     );
   }
@@ -569,11 +568,11 @@ function GalleryPreview(props: {
   readonly environmentId: EnvironmentId;
   readonly items: ReadonlyArray<ImageGalleryItem>;
   readonly initialIndex: number;
-  readonly forkChoice?: string | undefined; // fork: inbox
 }) {
   const theme = useTheme();
+  const params = useRoute().params as DetailRoutes["ImagePreview"]; // fork: inbox
+  const forkChoose = useForkPictureChoice(params.forkChoice);
   const m = useMessages();
-  const forkChoose = useForkPictureChoice(props.forkChoice); // fork: inbox
   const insets = useSafeArea("left", "right", "top");
   const bottomInset = useBottomInset();
   const clampedInitial = Math.max(0, Math.min(props.items.length - 1, props.initialIndex));

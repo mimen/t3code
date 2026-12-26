@@ -13,8 +13,10 @@ export interface Feature {
   readonly labels: ReadonlyArray<string>;
   /** Narrows a label that covers several features. The first feature that matches an edit owns it. */
   readonly paths?: RegExp;
-  /** Marks on edits it shares with other features, such as the one line that starts every fork job. */
-  readonly shared?: ReadonlyArray<string>;
+  /** Its jobs in the fork's own `forkServer.ts`, which the one hook of the feature `server` starts. */
+  readonly jobs?: ReadonlyArray<string>;
+  /** Upstream does it by itself now. Losing these lines of upstream's file has to be noticed too. */
+  readonly upstream?: { readonly path: string; readonly lines: RegExp };
   /** Tests that must fail once every one of those edits is gone. */
   readonly tests: ReadonlyArray<string>;
   /** Its other tests. They cover the fork's own files, so the release check runs them too. */
@@ -25,7 +27,7 @@ const server = "apps/server/src";
 const v2 = `${server}/orchestration-v2`;
 const web = "apps/web/src/components";
 const runtime = "packages/client-runtime/src";
-/** Boots the real server, so it notices when a job is no longer started. */
+/** Boots the real server and names every job of the fork that did not start. */
 const realServer = "scripts/fork/server.test.ts";
 
 export const FEATURES: ReadonlyArray<Feature> = [
@@ -33,7 +35,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "collab",
     does: "Collaborators can work together in a shared thread.",
     labels: ["collab"],
-    shared: ["server"],
+    jobs: ["ForkCollabReactor"],
     tests: [`${v2}/ForkCollabReactor.test.ts`, `${server}/mcp/toolkits/thread/forkBots.test.ts`],
   },
   // Inbox
@@ -67,7 +69,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
     does: "A pull request can be read and approved from the Inbox.",
     labels: ["inbox"],
     paths: /pull-?request/i,
-    shared: ["server"],
+    jobs: ["ForkInboxPullRequestReactor"],
     tests: [
       `${v2}/ForkInboxPullRequestReactor.test.ts`,
       `${web}/pullRequest/PullRequestDetailPanel.permissions.browser.test.tsx`,
@@ -144,9 +146,14 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "inbox",
     does: "Agents and bots put questions in the Inbox, and an answer goes back to the thread that asked.",
     labels: ["inbox", "true", "request", "ask", "wait", "async", "only", "null", "false", "number"],
-    shared: ["server"],
-    tests: ["apps/server/stories/ForkInbox.story.ts", "apps/server/stories/ForkInboxTalk.story.ts"],
+    jobs: ["ForkInboxExpiryReactor", "ForkInboxTalkReactor", "ForkInboxWakeReactor"],
+    tests: [
+      `${v2}/ThreadManagementService.test.ts`,
+      "apps/server/stories/ForkInbox.story.ts",
+      "apps/server/stories/ForkInboxTalk.story.ts",
+    ],
     also: [
+      "packages/provider-pi/src/server/mcpExtensionSource.test.ts",
       `${v2}/ForkInboxCalendar.test.ts`,
       `${v2}/ForkInboxIndex.test.ts`,
       `${v2}/ForkInboxTitles.test.ts`,
@@ -177,7 +184,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
     labels: ["bots"],
     paths:
       /ProviderRuntimeRecovery|ProviderTurnStart|RunExecution|UsageLimit|contextBoundary|testkit/,
-    shared: ["server"],
+    jobs: ["ForkBotRetryReactor"],
     tests: [
       `${server}/usage/forkUsageLimitSources.test.ts`,
       "apps/server/stories/ForkBotLimits.story.ts",
@@ -231,12 +238,15 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "bots",
     does: "A thread can be a bot: it reports its queue, owns threads, and keeps its place.",
     labels: ["bots"],
-    shared: ["server"],
+    jobs: ["ForkBotInboxReactor", "ForkBotReplyReactor", "ForkBotHubReporter"],
     tests: [
+      `${runtime}/state/threadCommands.test.ts`,
+      `${v2}/forkAgentSentRun.test.ts`,
       `${v2}/ForkBots.test.ts`,
       `${server}/mcp/forkBotInbox.test.ts`,
       `${server}/mcp/forkThreadOwners.test.ts`,
       `${server}/mcp/toolkits/thread/forkBots.test.ts`,
+      `${v2}/threadGroups.forkBots.test.ts`,
     ],
     also: [
       `${v2}/forkSqliteIndexes.test.ts`,
@@ -245,7 +255,6 @@ export const FEATURES: ReadonlyArray<Feature> = [
       `${v2}/ForkBotQueue.test.ts`,
       `${v2}/ForkBotReplyReactor.test.ts`,
       `${v2}/ThreadForkService.test.ts`,
-      `${v2}/threadGroups.forkBots.test.ts`,
       "apps/server/stories/ForkBotChat.story.ts",
       "apps/server/stories/ForkBotSessionContinuity.story.ts",
     ],
@@ -298,7 +307,7 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "comma-drafts",
     does: "A message an agent drafts in Comma shows as a card to edit and send.",
     labels: ["comma-drafts"],
-    shared: ["server"],
+    jobs: ["CommaDrafts"],
     tests: [
       `${server}/forkCommaDrafts/CommaDraftCards.test.ts`,
       `${server}/forkCommaDrafts/CommaDrafts.test.ts`,
@@ -327,11 +336,14 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "one-shot",
     does: "A one-shot thread settles by itself when its work is done.",
     labels: ["one-shot"],
-    shared: ["server"],
+    jobs: ["ForkOneShotSettleReactor"],
     tests: [
       "packages/shared/src/forkOneShot.test.ts",
       `${v2}/ForkOneShotSettleReactor.test.ts`,
       "apps/server/stories/ForkOneShot.story.ts",
+      `${server}/mcp/toolkits/project/handlers.test.ts`,
+      `${server}/mcp/OrchestratorMcpService.test.ts`,
+      `${web}/ChatView.forkQuestions.browser.test.tsx`,
     ],
   },
   // Fixes to upstream's own code. They were marked live-turn-guard, which only the last one is.
@@ -455,7 +467,10 @@ export const FEATURES: ReadonlyArray<Feature> = [
     does: "A thread opened again shows what its running subagent did meanwhile.",
     labels: ["live-turn-guard"],
     paths: /state\/environmentThreads/,
-    tests: [`${runtime}/state/forkLiveSubagentReload.test.ts`],
+    tests: [
+      `${runtime}/state/forkLiveSubagentReload.test.ts`,
+      `${runtime}/state/threads-sync.test.ts`,
+    ],
   },
   {
     id: "live-turn-guard",
@@ -491,7 +506,10 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "thread-project-move",
     does: "A thread can move to another project.",
     labels: ["thread-project-move"],
-    tests: [`${v2}/runtimeLayer.test.ts`],
+    tests: [
+      `${v2}/runtimeLayer.test.ts`,
+      `${server}/mcp/OrchestratorMcpService.forkGateScript.test.ts`,
+    ],
   },
   {
     id: "mobile-channel",
@@ -526,7 +544,11 @@ export const FEATURES: ReadonlyArray<Feature> = [
   {
     id: "single-audio",
     does: "Only one audio preview plays at a time.",
-    labels: ["single-audio"],
+    labels: [],
+    upstream: {
+      path: "apps/web/src/components/files/AudioPreview.tsx",
+      lines: /^\s*pauseOtherAudio\(event\.currentTarget\);$/,
+    },
     tests: [`${web}/files/forkSingleAudio.browser.test.tsx`],
     also: ["apps/mobile/src/lib/forkSingleAudio.test.ts"],
   },
@@ -595,10 +617,16 @@ export const FEATURES: ReadonlyArray<Feature> = [
     tests: [`${server}/textGeneration/forkTextGenerationFallbacks.test.ts`],
   },
   {
+    id: "server",
+    does: "Everything the fork keeps running starts together with the server.",
+    labels: ["server"],
+    tests: [realServer],
+  },
+  {
     id: "watch-revive",
     does: "Edits to settings, themes and workflows are still noticed after macOS restarts its file-event service.",
     labels: [],
-    shared: ["server"],
+    jobs: ["ForkWatchRevive"],
     tests: [realServer],
     also: [`${server}/forkWatchRevive.test.ts`],
   },
@@ -606,21 +634,21 @@ export const FEATURES: ReadonlyArray<Feature> = [
     id: "new-thread-notify",
     does: "The assigner bot hears about every new thread.",
     labels: ["new-thread-notify"],
-    shared: ["server"],
+    jobs: ["ForkNewThreadReactor"],
     tests: [`${v2}/ForkNewThreadReactor.test.ts`, realServer],
   },
   {
     id: "stale-picker",
     does: "A question whose agent is gone turns into one that can still be answered.",
     labels: ["stale-picker"],
-    shared: ["server"],
+    jobs: ["ForkStalePickerReactor"],
     tests: [`${v2}/ForkStalePickerReactor.test.ts`, realServer],
   },
   {
     id: "crash-resume",
     does: "An agent whose process dies carries on by itself, up to three times.",
     labels: ["crash-resume"],
-    shared: ["server"],
+    jobs: ["ForkCrashResumeReactor"],
     tests: [
       "apps/server/stories/ForkCrashResume.story.ts",
       "packages/provider-core/src/server/forkStartupExit.test.ts",
@@ -702,13 +730,12 @@ export function featureOfEdits(
     if (label === undefined) owners.set(edit, undefined);
     else if (BUILD_LABELS.has(label)) owners.set(edit, "build");
     else {
-      const sharing = FEATURES.filter((feature) => feature.shared?.includes(label));
       const own = FEATURES.find(
         (feature) =>
           feature.labels.includes(label) &&
           (feature.paths === undefined || feature.paths.test(path)),
       );
-      owners.set(edit, sharing.length > 0 ? sharing : own === undefined ? undefined : [own]);
+      owners.set(edit, own === undefined ? undefined : [own]);
     }
   }
   return owners;

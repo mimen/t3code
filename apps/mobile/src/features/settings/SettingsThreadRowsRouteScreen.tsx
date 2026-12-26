@@ -31,9 +31,10 @@ import {
   previewThreads,
   seededPreviewRandom,
 } from "@t3tools/client-runtime/thread-row-preview-threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { ThreadId } from "@t3tools/contracts/baseSchemas"; // fork: owner-item
 import { useGT, useMessages } from "gt-react-native";
 import { useState, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, View } from "react-native";
@@ -64,6 +65,8 @@ import { SettingsSection } from "./components/SettingsSection";
 import { ThreadRowLayoutLanes } from "./ThreadRowLayoutLanes";
 
 const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
+// fork: owner-item. The preview's first sample thread, which has several owners.
+const SAMPLE_OWNED_THREAD = { id: ThreadId.make("preview-thread-0") };
 const SAMPLE_NOW = Date.parse("2026-01-02T12:00:00Z");
 const HOUR = 3_600_000;
 const FALLBACK_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("codex");
@@ -77,8 +80,6 @@ const FALLBACK_PROVIDER: ThreadListProvider = {
 };
 const FALLBACK_PROVIDERS: ReadonlyArray<ThreadListProvider> = [FALLBACK_PROVIDER];
 
-// fork: owner-item. The preview's first sample thread, which has several owners.
-const SAMPLE_OWNED_THREAD = { id: ThreadId.make("preview-thread-0") };
 const noop = () => {};
 const noopAsync = async () => false;
 
@@ -125,8 +126,8 @@ function useSampleChipContent(): ThreadRowItemContent {
       iconUrl: null,
       nameLabel: null,
     },
-    subagents: 2,
     owners: forkThreadOwnerIds(SAMPLE_OWNED_THREAD), // fork: owner-item
+    subagents: 2,
     timeLabel: formatCompactRelativeTime(
       new Date(SAMPLE_NOW - 3 * HOUR).toISOString(),
       m,

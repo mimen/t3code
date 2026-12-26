@@ -7,8 +7,8 @@ import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { currentInput } from "../../state/forkCurrentInput.ts";
 import {
-  currentInput,
   respondingRequestsAtom,
   setUserInputCustomAnswer,
   userInputDrafts,

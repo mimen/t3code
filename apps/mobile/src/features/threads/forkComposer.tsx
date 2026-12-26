@@ -102,3 +102,11 @@ export function ForkOneShotToggle(props: {
     </View>
   );
 }
+
+/** fork: inbox. Sends the composer's draft as the answer to the question it is attached to. */
+export async function sendForkReply(
+  reply: { readonly send: () => Promise<void> },
+  editor: { readonly flushPendingInput: () => Promise<boolean> } | null,
+): Promise<void> {
+  if (await editor?.flushPendingInput()) await reply.send();
+}

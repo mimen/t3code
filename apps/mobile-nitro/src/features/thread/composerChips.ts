@@ -1,6 +1,3 @@
-import { forkBotSymbol } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
-import type { ForkBot } from "@t3tools/contracts/forkBots";
-import { Platform } from "nitro-ui-core";
 import {
   collectComposerModelMentions,
   type ComposerModelMentionOccurrence,
@@ -12,6 +9,9 @@ import {
   assistantCitationLabel,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
+import { forkBotSymbol } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
+import type { ForkBot } from "@t3tools/contracts/forkBots";
+import { Platform } from "nitro-ui-core";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,

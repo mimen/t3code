@@ -1,5 +1,7 @@
-import { ForkDecisionLink, ForkDecisionBody, ForkQuestionLead } from "./ForkDecisionLink.tsx"; // fork: inbox
+import { ForkDecisionDetail, ForkDecisionLink } from "./ForkDecisionLink.tsx"; // fork: inbox
+import { ForkQuestionLead, forkQuestionLead } from "./ForkDecisionLink.tsx"; // fork: inbox
 import { ForkQuestionRow, type ForkRowQuestion } from "./ForkQuestionCard.tsx"; // fork: inbox
+import { forkInboxDetail } from "@t3tools/client-runtime/work-log/thread-feed"; // fork: inbox
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -30,7 +32,6 @@ import {
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import {
-  forkInboxDetail, // fork: inbox
   formatItemFullDetail,
   formatLiveThoughtPreview,
   isContextCompactionActivityGroup,
@@ -140,7 +141,6 @@ import { type WorktreeSetupCardProps, WorktreeSetupFoldChip } from "./WorktreeSe
 
 /** What a row needs from the screen besides its own entry: toggles, copy and history. */
 export interface TimelineActions {
-  readonly jumpDecision: (id: string) => void; // fork: inbox
   readonly threadRef: ScopedThreadRef;
   readonly workspaceRoot: string | null;
   readonly canQuote: boolean;
@@ -179,7 +179,6 @@ function useCiteSelection(messageId: MessageId) {
 
 /** One feed entry as a list cell, with the screen state that changes how it draws. */
 export interface TimelineRow {
-  readonly forkQuestion?: ForkRowQuestion | undefined; // fork: inbox
   readonly entry: ThreadFeedEntry & {
     readonly pendingRecordings?: ReadonlyArray<DraftAttachment>;
     readonly pendingMediaLabel?: string;
@@ -190,6 +189,7 @@ export interface TimelineRow {
   readonly showAssistantMeta: boolean;
   /** A steer straight after another steer; only the first of them is labelled. */
   readonly continuesSteer?: boolean;
+  readonly forkQuestion?: ForkRowQuestion | undefined; // fork: inbox
   readonly compactionActive: boolean;
   readonly foldLoadFailed?: boolean;
   readonly worktreeSetupFold?: WorktreeSetupCardProps | null;
@@ -1379,20 +1379,12 @@ function WorkRowDetail(props: {
 }) {
   const { row } = props;
   const m = useMessages();
-  const { threadRef, workspaceRoot, jumpDecision } = useActions(); // fork: inbox
+  const { threadRef, workspaceRoot } = useActions();
   const theme = useTheme();
   const answer = row.workEntry.questionAnswer;
-  const decision = forkInboxDetail(row.projectedItem.item, m); // fork: inbox
-  if (answer || decision) {
+  if (answer) {
     const questions = userInputRequestQuestions(row.projectedItem.item);
-    const entries = answer ? getQuestionAnswerHistory(answer, questions, m).entries : [];
-    if (decision)
-      return (
-        // fork: inbox
-        <ForkDecisionBody key={row.id} row={row} jump={jumpDecision} entries={entries}>
-          <MessageMarkdown threadRef={threadRef} text={decision} />
-        </ForkDecisionBody>
-      );
+    const { entries } = getQuestionAnswerHistory(answer, questions, m);
     return (
       <View layout={{ paddingLeft: 26, paddingTop: 8, paddingBottom: 4, gap: 8 }}>
         {entries.map(({ id, question, text, attachments }) => (
@@ -1633,7 +1625,7 @@ const WorkRow = memo(function WorkRow(props: {
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const { copyWorkRow, toggleRow, threadRef, jumpDecision } = useActions();
+  const { copyWorkRow, toggleRow, threadRef } = useActions();
   const { row, expanded } = props;
   const [copiedRowId, setCopiedRowId] = useState<string | null>(null);
   const copyFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1649,6 +1641,7 @@ const WorkRow = memo(function WorkRow(props: {
     };
   }, []);
   const copied = copiedRowId === row.id;
+  const lead = forkQuestionLead(row); // fork: inbox
   const item = row.projectedItem.item;
   const liveReasoningText = useAtomValue(
     row.lifecycleStatus === "inProgress" && item.type === "reasoning" && item.streaming
@@ -1657,7 +1650,7 @@ const WorkRow = memo(function WorkRow(props: {
   );
   const mcpSignIn = useMcpSignIn(threadRef.environmentId, item);
   const openAgentThread = useOpenAgentThread();
-  if (row.forkLink?.delivery) return <ForkDecisionLink link={row.forkLink} jump={jumpDecision} />; // fork: inbox
+  if (row.forkLink?.delivery) return <ForkDecisionLink link={row.forkLink} />; // fork: inbox
   if (item.type === "error" && item.status === "failed") return <ErrorRow row={row} />;
   const workEntry =
     liveReasoningText !== null && liveReasoningText !== row.workEntry.detail
@@ -1679,10 +1672,6 @@ const WorkRow = memo(function WorkRow(props: {
   const answerPreview = answer
     ? getQuestionAnswerHistory(answer, userInputRequestQuestions(item), m).preview
     : null;
-  const lead =
-    item.type === "user_input_request" && item.questions[0]?.forkRevision
-      ? item.questions[0].question
-      : undefined; // fork: inbox
   const label = readTitle || (row.groupStandIn?.label ?? workEntryRowLabel(workEntry, expanded, m));
   const commandNotice =
     !expanded && item.type === "notification" && item.summary === label
@@ -1847,6 +1836,8 @@ const WorkRow = memo(function WorkRow(props: {
       )}
       {!expanded ? null : row.fetchesDetail ? (
         <FetchedWorkRowDetail row={row} />
+      ) : forkInboxDetail(item, m) ? ( // fork: inbox
+        <ForkDecisionDetail key={row.id} row={row} threadRef={threadRef} />
       ) : (
         <WorkRowDetail row={row} fetched={null} liveReasoningText={liveReasoningText} />
       )}

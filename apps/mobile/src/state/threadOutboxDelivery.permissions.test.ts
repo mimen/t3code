@@ -333,6 +333,8 @@ describe("queued PR checkout", () => {
     checkout.resolve(AsyncResult.success(preparedCheckout));
     await drained;
     expect(state.start).toHaveBeenCalledOnce();
+    // The outbox tries again itself. A resend by the connection would start the thread twice.
+    expect(state.start.mock.calls[0]?.[0].input).toMatchObject({ resendAfterSocketLoss: false });
     const bootstrap = state.start.mock.calls[0]?.[0].input.bootstrap;
     expect(bootstrap.createThread).toMatchObject({
       branch: "pr-123",

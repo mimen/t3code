@@ -3,6 +3,7 @@ import type { ExpoConfig } from "expo/config";
 import { BRAND_ASSET_PATHS } from "../../scripts/lib/brand-assets.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { FORK_MOBILE, SPROUT_ASSETS } from "./app.config.fork.ts"; // fork: mobile-channel
+import { withForkApp } from "../../scripts/fork/mobileApp.ts"; // fork: branding, mobile-channel
 
 type AppVariant = "development" | "preview" | "production" | "fork"; // fork: mobile-channel
 
@@ -74,7 +75,7 @@ const RELEASE_ASSETS = {
 
 const VARIANT_CONFIG = {
   development: {
-    appName: "SproutCode Dev",
+    appName: "T3 Code Dev",
     scheme: "t3code-dev",
     iosBundleIdentifier: "com.t3tools.t3code.dev",
     androidPackage: "com.t3tools.t3code.dev",
@@ -82,7 +83,7 @@ const VARIANT_CONFIG = {
     assets: DEVELOPMENT_ASSETS,
   },
   preview: {
-    appName: "SproutCode Preview",
+    appName: "T3 Code Preview",
     scheme: "t3code-preview",
     iosBundleIdentifier: "com.t3tools.t3code.preview",
     androidPackage: "com.t3tools.t3code.preview",
@@ -99,7 +100,7 @@ const VARIANT_CONFIG = {
     assets: PREVIEW_ASSETS,
   },
   production: {
-    appName: "SproutCode",
+    appName: "T3 Code",
     scheme: "t3code",
     iosBundleIdentifier: "com.t3tools.t3code",
     androidPackage: "com.t3tools.t3code",
@@ -153,7 +154,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "SubscriptionUsage",
         displayName: "Subscription usage",
-        description: "Subscription quotas from your connected SproutCode environments.",
+        description: "Subscription quotas from your connected T3 Code environments.",
         ios: {
           configuration: {
             title: "Subscription usage",
@@ -205,7 +206,7 @@ const widgetsPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
       {
         name: "AgentActivity",
         displayName: "Agent Activity",
-        description: "Shows the current state of active SproutCode agents.",
+        description: "Shows the current state of active T3 Code agents.",
         android: null,
         ios: {
           supportedFamilies: ["systemSmall", "systemMedium", "accessoryRectangular"],
@@ -245,11 +246,11 @@ const sharingPlugin: NonNullable<ExpoConfig["plugins"]>[number] = [
 // Match iOS PostScript names on Android so RN and the native composer share fonts before runtime loading.
 
 const microphonePermission =
-  "Allow SproutCode to use your microphone for voice input and video recording.";
+  "Allow T3 Code to use your microphone for voice input and video recording.";
 
 const config: ExpoConfig = {
   name: variant.appName,
-  slug: APP_VARIANT === "fork" ? FORK_MOBILE.expoSlug : "t3-code", // fork: mobile-channel
+  slug: "t3-code",
   platforms: ["ios", "android"],
   scheme: variant.scheme,
   version: repoEnv.T3CODE_MOBILE_VERSION ?? "2.6.3",
@@ -262,7 +263,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: "automatic",
   updates: {
     enabled: repoEnv.T3CODE_MOBILE_UPDATES_ENABLED !== "0",
-    url: `https://u.expo.dev/${APP_VARIANT === "fork" ? FORK_MOBILE.expoProjectId : "d763fcb8-d37c-41ea-a773-b54a0ab4a454"}`, // fork: mobile-channel
+    url: "https://u.expo.dev/d763fcb8-d37c-41ea-a773-b54a0ab4a454",
     checkAutomatically: "ON_LOAD",
     fallbackToCacheTimeout: 0,
   },
@@ -272,7 +273,7 @@ const config: ExpoConfig = {
     requireFullScreen: process.env.T3_SHOWCASE_CAPTURE_BUILD === "1",
     bundleIdentifier: iosBundleIdentifier,
     // Avoid Personal Team fallback: it cannot sign App Groups, Apple sign-in or push entitlements.
-    appleTeamId: APP_VARIANT === "fork" ? FORK_MOBILE.appleTeamId : "ARK85ZXQ4Z", // fork: mobile-channel
+    appleTeamId: "ARK85ZXQ4Z",
     associatedDomains: [
       `applinks:${variant.relyingParty}`,
       `webcredentials:${variant.relyingParty}`,
@@ -291,11 +292,11 @@ const config: ExpoConfig = {
         NSAllowsArbitraryLoads: true,
       },
       NSLocalNetworkUsageDescription:
-        "Allow SproutCode to connect to servers on your local network or tailnet.",
+        "Allow T3 Code to connect to T3 Code servers on your local network or tailnet.",
       // Built with the iOS 27 SDK, only view controllers can hide or style the status bar.
       UIViewControllerBasedStatusBarAppearance: true,
       NSPhotoLibraryAddUsageDescription:
-        "Allow SproutCode to save images and videos to your photo library.",
+        "Allow T3 Code to save images and videos to your photo library.",
       // System picture in picture needs background audio to start and survive outside the app.
       UIBackgroundModes: ["audio"],
       ITSAppUsesNonExemptEncryption: false,
@@ -430,7 +431,7 @@ const config: ExpoConfig = {
       "expo-camera",
       {
         cameraPermission:
-          "Allow SproutCode to use your camera to scan pairing QR codes and capture photos and videos to attach.",
+          "Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.",
         microphonePermission,
         barcodeScannerEnabled: true,
         recordAudioAndroid: true,
@@ -454,11 +455,11 @@ const config: ExpoConfig = {
         // The welcome animation starts from this exact frame (WelcomeIntro). The legacy
         // full-screen mode is the only way to fit it to the screen width.
         ios: {
-          image: "./assets/sprout/splash-light.png",
+          image: "./assets/splash/welcome-light.png",
           resizeMode: "contain",
           enableFullScreenImage_legacy: true,
           dark: {
-            image: "./assets/sprout/splash-dark.png",
+            image: "./assets/splash/welcome-dark.png",
             backgroundColor: "#000000",
           },
         },
@@ -524,18 +525,15 @@ const config: ExpoConfig = {
       tracesToken: repoEnv.EXPO_PUBLIC_OTLP_TRACES_TOKEN ?? null,
     },
     eas: {
-      projectId:
-        APP_VARIANT === "fork" // fork: mobile-channel
-          ? FORK_MOBILE.expoProjectId
-          : "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
+      projectId: "d763fcb8-d37c-41ea-a773-b54a0ab4a454",
       observe: { endpointUrl: observeEndpointUrl },
     },
   },
-  owner: APP_VARIANT === "fork" ? FORK_MOBILE.expoOwner : "pingdotgg", // fork: mobile-channel
+  owner: "pingdotgg",
   experiments: {
     // Metro only runs babel-plugin-react-compiler when this is set; see src/reactCompilerCoverage.test.ts.
     reactCompiler: true,
   },
 };
 
-export default config;
+export default withForkApp(config, APP_VARIANT === "fork"); // fork: mobile-channel, branding

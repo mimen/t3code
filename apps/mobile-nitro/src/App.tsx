@@ -173,17 +173,16 @@ export function App() {
       if (state === "active") void restoreUnsentNewChats();
       else void flushComposerDrafts();
     });
-    const stopForkInbox = installForkInbox(); // fork: inbox
     const stopShortcuts = installAppShortcuts();
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
+    const stopForkInbox = installForkInbox(); // fork: inbox
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
     const stopMovedThreadDrafts = installMovedThreadDrafts();
     const stopIdleThreadPages = installIdleThreadPages();
     const stopStoreUpdateChecks = installStoreUpdateChecks();
     return () => {
-      stopForkInbox(); // fork: inbox
       stopMovedThreadDrafts();
       stopIdleThreadPages();
       stopStoreUpdateChecks();
@@ -193,6 +192,7 @@ export function App() {
       stopIntents();
       stopShares();
       stopSplitSync();
+      stopForkInbox(); // fork: inbox
     };
   }, []);
 

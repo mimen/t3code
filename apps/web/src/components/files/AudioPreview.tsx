@@ -9,8 +9,7 @@ import { middleTruncateAttachmentName } from "../composerInlineChip";
 import { cn } from "~/lib/utils";
 import { waveformBars } from "./voiceWaveform";
 import { Spinner } from "../ui/spinner";
-import { ForkAudioSeek } from "./ForkAudioSeek";
-import { forkPauseOtherAudio } from "./forkSingleAudio";
+import { ForkAudioSeek } from "./ForkAudioSeek"; // fork: audio-seek
 
 export const AudioPreviewUnmountContext = createContext<((audio: HTMLAudioElement) => void) | null>(
   null,
@@ -80,8 +79,6 @@ function StandardAudioPreview(props: AudioPreviewProps) {
         src={src}
         aria-label={props.name}
         className="w-full max-w-xl"
-        // fork: single-audio
-        onPlayCapture={forkPauseOtherAudio}
         onLoadedMetadata={() => {
           if (revision !== null && loadedSource === null) setLoadedSource({ src, revision });
         }}
@@ -171,8 +168,6 @@ function AudioChip(props: AudioPreviewProps) {
         preload="metadata"
         src={src}
         aria-label={props.name}
-        // fork: single-audio
-        onPlayCapture={forkPauseOtherAudio}
         onLoadedMetadata={(event) => {
           setReadySrc(src);
           const value = event.currentTarget.duration;

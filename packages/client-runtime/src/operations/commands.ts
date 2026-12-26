@@ -368,6 +368,8 @@ export function withCommandDispatch<A, E, R, D>(
   });
 }
 
+// fork: bots
+export { dispatch as dispatchThreadCommand };
 const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
   const observe = yield* CommandDispatchObserver;
   if (observe === undefined)

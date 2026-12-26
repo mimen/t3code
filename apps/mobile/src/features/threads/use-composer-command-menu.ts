@@ -153,10 +153,10 @@ export function buildComposerSlashCommandItems(
     readonly hasThread: boolean;
     readonly hasCompactableConversation?: boolean;
     readonly offersUsageLimits?: boolean;
+    readonly offersSettle?: boolean; // fork: settle-command
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersFork?: boolean;
-    readonly offersSettle?: boolean;
     readonly offersSideChat?: boolean;
     readonly offersSecret?: boolean;
     readonly selectedProviderStatus: Pick<ServerProvider, "driver" | "slashCommands"> | null;
@@ -340,6 +340,7 @@ export function useComposerCommandMenu({
   hasCompactableConversation,
   offersUsageLimits = false,
   enabled = true,
+  onSettleThread, // fork: settle-command
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
@@ -347,7 +348,6 @@ export function useComposerCommandMenu({
   modelProviders,
   onFreshSession,
   onForkLatest,
-  onSettleThread,
   offersSideChat = false,
   onAddSecret,
 }: {
@@ -369,6 +369,8 @@ export function useComposerCommandMenu({
   readonly hasCompactableConversation: boolean;
   readonly offersUsageLimits?: boolean;
   readonly enabled?: boolean;
+  /** fork: settle-command. Absent where `/settle` is unavailable. */
+  readonly onSettleThread?: (() => void) | undefined;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
@@ -378,8 +380,6 @@ export function useComposerCommandMenu({
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
-  /** Absent where `/settle` is unavailable. */
-  readonly onSettleThread?: (() => void) | undefined;
   readonly offersSideChat?: boolean;
   /** `/secret` opens the add-secret sheet, which inserts where the command was typed. */
   readonly onAddSecret?: (target: ComposerDraftInsertion) => void;
@@ -524,9 +524,9 @@ export function useComposerCommandMenu({
           atMessageStart: isTriggerAtPromptStart(draftMessage, trigger),
           hasThread,
           hasCompactableConversation,
+          offersSettle: onSettleThread !== undefined, // fork: settle-command
           offersUsageLimits,
           offersFork: onForkLatest !== undefined,
-          offersSettle: onSettleThread !== undefined,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
           offersSecret: onAddSecret !== undefined,

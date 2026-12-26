@@ -27,7 +27,7 @@ import {
   hasProviderUsageLimits,
   isUsageLimitsCommand,
 } from "@t3tools/shared/usageLimits";
-import { isForkComposerCommand, isSettleComposerCommand } from "@t3tools/shared/composerTrigger";
+import { isForkComposerCommand } from "@t3tools/shared/composerTrigger";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { StackActions, useFocusEffect, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages } from "gt-react-native";
@@ -42,6 +42,8 @@ import {
   type RefObject,
 } from "react";
 import { Keyboard, Platform, View } from "react-native";
+import { isSettleComposerCommand } from "@t3tools/shared/composerTrigger"; // fork: settle-command
+import { ForkQuestionsButton, sendForkReply } from "./forkComposer"; // fork: questions-button, inbox
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -91,7 +93,6 @@ import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { AppText as Text } from "../../components/ui/AppText";
 import { ComposerAttachmentButton } from "./ComposerAttachmentButton";
-import { ForkQuestionsButton } from "./forkComposer"; // fork: questions-button
 import { ComposerAddSecretSheet } from "./ComposerAddSecretSheet";
 import { useSecurePastedKeys } from "./useSecurePastedKeys";
 import { pastedSecretReferenceFiles } from "@t3tools/client-runtime/secret-request";
@@ -203,10 +204,10 @@ export interface ThreadComposerProps {
     readonly keepFullHistory: boolean;
     readonly toggleKeepFullHistory: () => void;
   } | null;
+  readonly onSettleThread?: (() => void) | undefined; // fork: settle-command
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly onForkLatest?: ForkLatest | undefined;
-  readonly onSettleThread?: (() => void) | undefined;
   readonly offersSideChat?: boolean;
   readonly serverConfig: T3ServerConfig | null;
   readonly queueCount: number;
@@ -436,13 +437,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const handlesFork = queuedEdit === null && !props.redirectsApproval;
   const draftRunsLocally = composerRunsDraftLocally({
     text: draftMessage,
+    settle: props.onSettleThread !== undefined && draftContext === undefined, // fork: settle-command
     holdsOnlyText: draftAttachments.length === 0,
     // A redirect's text answers its approval, so `/side` there is that text.
     sideChat: !props.redirectsApproval,
     usageLimits: usageLimitsOffered,
     codexFeedback: selectedProviderStatus?.driver === "codex",
     fork: handlesFork && draftContext === undefined,
-    settle: props.onSettleThread !== undefined && draftContext === undefined,
     freshSession: props.onFreshSession !== undefined && draftContext === undefined,
   });
   const sendPresentation = resolveComposerSendPresentation(
@@ -491,13 +492,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const mayStorePastedSecret = useAtomValue(
     serverEnvironment.storePastedSecret.permissionAtom(props.environmentId),
   );
-  const canAddSecret = props.canOperateThread && mayStorePastedSecret && supportsPastedSecretFiles;
+  const canAnswerSecret = props.canOperateThread && !props.forkReply; // fork: inbox
+  const canAddSecret = canAnswerSecret && mayStorePastedSecret && supportsPastedSecretFiles;
   const offerToSecurePastedKeys = useSecurePastedKeys({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
     draftKey: composerDraftKey,
     canStore: canAddSecret,
-    canFill: props.canOperateThread,
+    canFill: canAnswerSecret, // fork: inbox
   });
   const [addingSecret, setAddingSecret] = useState<{
     readonly target: ComposerDraftInsertion;
@@ -537,12 +539,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     offersUsageLimits: usageLimitsOffered,
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
+    onSettleThread: props.onSettleThread, // fork: settle-command
+    enabled: !props.forkReply, // fork: inbox. An answer has no commands.
     onOpenModelPicker: settingsSheetPresentation.open,
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
     ...(props.onFreshSession === undefined ? {} : { onFreshSession: props.onFreshSession }),
     onForkLatest: props.onForkLatest,
-    onSettleThread: props.onSettleThread,
     offersSideChat: props.offersSideChat === true,
     ...(canAddSecret ? { onAddSecret: openAddSecret } : {}),
   });
@@ -670,7 +673,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
   const { usesLargeControls, paddingVertical: surfacePaddingVertical } = useComposerChrome();
   const showsCommandMenu =
     !isEditorLocked &&
-    !props.forkReply && // fork: inbox
     composerMenu.trigger !== null &&
     composerMenu.trigger !== undefined &&
     (composerMenu.items.length > 0 || composerMenu.trigger.kind === "pull-request");
@@ -787,14 +789,15 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(false);
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+    // fork: inbox
+    if (props.forkReply) {
+      const locked = isSubmissionLocked || sendBlockedReason !== null;
+      const held = locked || nativePasteSubmit.deferSend(followUp);
+      return held ? undefined : sendForkReply(props.forkReply, inputRef.current);
+    }
     if (isSubmissionLocked || sendBlockedReason !== null) return;
     // Native can accept a paste before the render that disables Send.
     if (nativePasteSubmit.deferSend(followUp)) return;
-    // fork: inbox
-    if (props.forkReply) {
-      if (await inputRef.current?.flushPendingInput()) await props.forkReply.send();
-      return;
-    }
     if (usageLimitsOffered && isUsageLimitsCommand(draftMessage) && draftAttachments.length === 0) {
       if (openUsageLimits()) onChangeDraftMessage("");
       return;
@@ -842,18 +845,6 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
       });
       return;
     }
-    if (
-      props.onSettleThread &&
-      draftAtSend.attachments.length === 0 &&
-      draftAtSend.context === undefined &&
-      isSettleComposerCommand(draftAtSend.text)
-    ) {
-      inFlightThreadIdsRef.current.delete(threadKey);
-      if (!stillOnSourcePage()) return;
-      onChangeDraftMessage("");
-      props.onSettleThread();
-      return;
-    }
     const stillSendable = () => {
       const draft = getComposerDraftSnapshot(composerDraftKey);
       return (
@@ -865,6 +856,14 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         )
       );
     };
+    // fork: settle-command
+    const plain = draftAtSend.attachments.length === 0 && draftAtSend.context === undefined;
+    if (props.onSettleThread && plain && isSettleComposerCommand(draftAtSend.text)) {
+      inFlightThreadIdsRef.current.delete(threadKey);
+      if (!stillOnSourcePage()) return;
+      onChangeDraftMessage("");
+      return props.onSettleThread();
+    }
     const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
@@ -1164,7 +1163,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 }
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
-                {...(canAddSecret && !props.forkReply // fork: inbox
+                {...(canAddSecret
                   ? {
                       onAddSecret: () =>
                         openAddSecret(captureComposerDraftInsertion(composerDraftKey)),
@@ -1263,7 +1262,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                     }
                     const previous = getComposerDraftSnapshot(composerDraftKey).text;
                     props.onChangeDraftMessage(text);
-                    if (!props.forkReply) offerToSecurePastedKeys(previous, text); // fork: inbox
+                    offerToSecurePastedKeys(previous, text);
                   }}
                   onSelectionChange={(selection) => {
                     const accepted = acceptedSuggestionRef.current;

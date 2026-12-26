@@ -32,6 +32,7 @@ describe("parseAppLink", () => {
     });
     // Links from before the Inbox had a page of its own.
     expect(parseAppLink("t3code://bots/questions")).toEqual({ kind: "inbox" });
+    expect(parseAppLink("t3code://bots/today")).toEqual({ kind: "today", view: "overview" });
     expect(
       parseAppLink("t3nitro-dev://pull-requests/env/proj/acme%2Fapp/42?host=github.com"),
     ).toEqual({

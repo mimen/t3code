@@ -13,6 +13,7 @@ import { FORK_TABS_ELSEWHERE } from "../layout/workspace/forkInboxTabPlatform";
 import { useEnabledNavigationTabs } from "../layout/workspace/navigation-tabs";
 import { useWorkspaceTabsSelector } from "../layout/workspace/WorkspaceTabsContext";
 import type { ThreadListRowItem } from "../threads/threadList";
+import { useThreadList } from "../threads/useThreadList";
 
 export interface ForkNeedsYouItem {
   readonly type: "list-fork-needs-you";
@@ -25,7 +26,7 @@ const NO_ROWS: readonly Extract<ThreadListRowItem, { type: "list-thread" }>[] = 
 const NO_HEADER: readonly ForkNeedsYouItem[] = [];
 
 /** fork: bots. The open threads that wait on the user, lifted above the rest of Chats. */
-export function useForkNeedsYou(input: {
+function useForkNeedsYou(input: {
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
   /** Off while the list is a search or the Inbox, which show what they match in one list. */
   readonly enabled: boolean;
@@ -103,6 +104,23 @@ export function useForkNeedsYou(input: {
     header,
     toggle: () => setExpanded((open) => !open),
   };
+}
+
+/** Upstream's list with the threads that wait on the user first, and what else shows about them. */
+export function useForkThreadList(input: Parameters<typeof useThreadList>[0]) {
+  const { threads, environmentId, projectRefs = null, now, queuedThreadKeys } = input;
+  const enabled = input.searchQuery.trim() === "";
+  const needsYou = useForkNeedsYou({
+    threads,
+    enabled,
+    environmentId,
+    projectRefs,
+    now,
+    queuedThreadKeys,
+  });
+  const list = useThreadList({ ...input, threads: needsYou.rest });
+  const items = needsYou.rows.length > 0 ? [...needsYou.rows, ...list.items] : list.items;
+  return { ...list, items, needsYou };
 }
 
 export function ForkNeedsYouHeader(props: {

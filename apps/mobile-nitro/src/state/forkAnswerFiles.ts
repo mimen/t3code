@@ -24,7 +24,8 @@ import { answerDraftKey, answerDraftPrefix } from "./forkAnswerKey.ts";
 import { questionReplies } from "./forkQuestionReplies.ts";
 import { appAtomRegistry } from "./registry.ts";
 import { serverEnvironment } from "./server.ts";
-import { currentInput, userInputDraftsAtom, whileResponding } from "./threadRequests.ts";
+import { currentInput } from "./forkCurrentInput.ts";
+import { userInputDraftsAtom, whileResponding } from "./threadRequests.ts";
 import {
   composerSettingsAtom,
   environmentThreadDetails,

@@ -1,4 +1,7 @@
 import { refreshInbox } from "../../state/forkInbox.ts"; // fork: inbox
+import { isCommaDraftActivityGroup } from "@t3tools/client-runtime/work-log/thread-feed"; // fork: comma-drafts
+import type { ReactNode } from "react"; // fork: inbox
+import { CommaDraftCard } from "./CommaDraftCard.tsx"; // fork: comma-drafts
 import { useAtomValue } from "@effect/atom-react";
 import {
   feedbackCardPreview,
@@ -31,7 +34,6 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { hasFeatureFlag } from "@t3tools/client-runtime/state/server";
 import {
-  isCommaDraftActivityGroup, // fork: comma-drafts
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
@@ -50,7 +52,7 @@ import {
   withTextDirectionMark,
 } from "@t3tools/shared/textDirection";
 import { msg } from "gt-i18n";
-import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -64,7 +66,6 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { Switch } from "../../ui/Switch.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, confirmAlert, promptSecrets } from "../../ui/uikit.ts";
-import { CommaDraftCard } from "./CommaDraftCard.tsx"; // fork: comma-drafts
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
@@ -152,6 +153,13 @@ export function Chip(props: {
   );
 }
 
+/** fork: inbox. A page says why above the card, and moves on once it is answered. */
+interface ForkSecretPage {
+  readonly header: ReactNode;
+  readonly onAnswered: () => void;
+}
+export { SecretRequestCard }; // fork: inbox
+
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 const EMPTY_SECRET_PROVIDERS: ServerSettings["secretProviders"] = {};
 const answerOptions = { reportFailure: false, reportDefect: false } as const;
@@ -171,13 +179,7 @@ export function fillPendingSecretRequest(
   return requests ? [...requests].reverse().some((fill) => fill(value, consume)) : false;
 }
 
-/** fork: inbox. A page says why above the card, and moves on once it is answered. */
-interface ForkSecretPage {
-  readonly header: ReactNode;
-  readonly onAnswered: () => void;
-}
-
-export function SecretRequestCard(props: {
+function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
   readonly forkPage?: ForkSecretPage; // fork: inbox

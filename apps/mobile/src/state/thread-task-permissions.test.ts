@@ -162,6 +162,14 @@ vi.mock("@effect/atom-react", async () => {
   };
 });
 vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
+vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
+vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
+vi.mock("./session", () => ({
+  useEnvironmentScope: (environmentId: string, scope: string) =>
+    scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId), // fork: inbox
+  readEnvironmentScope: (environmentId: string, scope: string) =>
+    scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
+}));
 // fork: inbox
 vi.mock("./server", async () => {
   const { Atom } = await import("effect/reactivity");
@@ -174,14 +182,6 @@ vi.mock("./server", async () => {
     },
   };
 });
-vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
-vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
-vi.mock("./session", () => ({
-  useEnvironmentScope: (environmentId: string, scope: string) =>
-    scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId), // fork: inbox
-  readEnvironmentScope: (environmentId: string, scope: string) =>
-    scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
-}));
 vi.mock("./use-thread-selection", () => ({
   useThreadSelection: () => ({
     selectedThread: state.thread,

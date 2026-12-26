@@ -20,6 +20,10 @@ import IconArrowForwardUp from "@tabler/icons-react-native/IconArrowForwardUp";
 import IconArrowLeft from "@tabler/icons-react-native/IconArrowLeft";
 import IconArrowRight from "@tabler/icons-react-native/IconArrowRight";
 import IconDroplet from "@tabler/icons-react-native/IconDroplet"; // fork: questions-button
+import { FORK_INBOX_SYMBOLS } from "./forkInboxSymbols"; // fork: inbox
+import IconSquareCheck from "@tabler/icons-react-native/IconSquareCheck"; // fork: inbox
+import IconCornerDownRight from "@tabler/icons-react-native/IconCornerDownRight"; // fork: inbox
+import IconInbox from "@tabler/icons-react-native/IconInbox"; // fork: inbox
 import IconCircleArrowDown from "@tabler/icons-react-native/IconCircleArrowDown";
 import IconArrowRightCircle from "@tabler/icons-react-native/IconArrowRightCircle";
 import IconArrowUp from "@tabler/icons-react-native/IconArrowUp";
@@ -91,10 +95,6 @@ import IconHammer from "@tabler/icons-react-native/IconHammer";
 import IconHome from "@tabler/icons-react-native/IconHome";
 import IconInfoCircle from "@tabler/icons-react-native/IconInfoCircle";
 import IconKey from "@tabler/icons-react-native/IconKey";
-import { FORK_INBOX_SYMBOLS } from "./forkInboxSymbols"; // fork: inbox
-import IconSquareCheck from "@tabler/icons-react-native/IconSquareCheck"; // fork: inbox
-import IconCornerDownRight from "@tabler/icons-react-native/IconCornerDownRight"; // fork: inbox
-import IconInbox from "@tabler/icons-react-native/IconInbox"; // fork: inbox
 import IconKeyboard from "@tabler/icons-react-native/IconKeyboard";
 import IconKeyboardHide from "@tabler/icons-react-native/IconKeyboardHide";
 import IconLock from "@tabler/icons-react-native/IconLock";

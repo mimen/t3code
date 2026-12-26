@@ -1,3 +1,4 @@
+import "../../ui/icons/forkInboxSymbols.ts";
 import { useAtomValue } from "@effect/atom-react";
 import {
   phoneChatRest,
@@ -19,11 +20,16 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import { isForkBotChatting, type ForkBot } from "@t3tools/contracts/forkBots";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-i18n";
-import { useMemo, useState } from "react";
+import { buildThreadListRowItems } from "@t3tools/client-runtime/state/thread-list";
+import { type DependencyList, useCallback, useMemo, useState } from "react";
+import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";
 import { Text, TextInput, View } from "nitro-ui-renderer";
 import { useMessages } from "../../i18n/messages.ts";
+import { selectSplitDetail, useSplitRole } from "../../navigation/splitView.ts";
+import type { DetailRoutes } from "../../routes.ts";
 import { useForkBotRanking, useForkBots } from "../../state/forkBots.ts";
-import { useForkInboxCount } from "../../state/forkInboxList.ts";
+import { threadCountsAtom, useForkInboxCount } from "../../state/forkInboxList.ts";
+import { useThreadListNow } from "../../state/threadList.ts";
 import { ActivityIndicator } from "../../ui/ActivityIndicator.tsx";
 import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
@@ -67,6 +73,13 @@ export interface ForkInboxRow {
   readonly onPress: () => void;
 }
 
+/** The cells the list gains for these rows. */
+export interface ForkHomeRows {
+  forkInbox: ForkInboxRow;
+  forkHeader: ForkHeaderRow;
+  forkBot: ForkBotRow;
+}
+
 export type ForkHomeRow =
   | { readonly type: "forkInbox"; readonly key: string; readonly data: ForkInboxRow }
   | { readonly type: "forkHeader"; readonly key: string; readonly data: ForkHeaderRow }
@@ -79,6 +92,7 @@ const toggled = (keys: ReadonlySet<string>, key: string) => {
 };
 const NO_ROWS: readonly ForkHomeRow[] = [];
 const NO_THREADS: readonly Shell[] = [];
+const NO_ITEMS: ReturnType<typeof buildThreadListRowItems<never>> = [];
 
 /**
  * fork: bots. Chats in three parts, as in the web sidebar: what waits on the user, the bots, and
@@ -86,25 +100,46 @@ const NO_THREADS: readonly Shell[] = [];
  */
 export function useForkHomeSections(input: {
   readonly threads: readonly Shell[];
-  /** Off while the list is a search, which shows what it matches in one list. */
-  readonly enabled: boolean;
-  readonly environmentId: EnvironmentId | null;
+  /** A search shows what it matches in one list. */
+  readonly searching: boolean;
+  readonly environmentFilter: EnvironmentId | "all";
   readonly projectRefs: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
     readonly projectId: ProjectId;
   }> | null;
-  readonly now: string;
-  readonly inboxCount: (thread: Shell) => number;
   /** While the list is on screen its order of suggestions stays put. */
-  readonly visible: boolean;
+  readonly focused: boolean;
   readonly selectedThreadKey: string | null;
-  readonly sidebarPane: boolean;
-  readonly onOpen: (thread: Shell) => void;
-  readonly onOpenInbox: () => void;
-  readonly onOpenToday: () => void;
+  readonly inSidebar: boolean;
 }) {
-  const { threads, enabled, environmentId, projectRefs, now, inboxCount } = input;
-  const { selectedThreadKey, sidebarPane, onOpen } = input;
+  const { threads, projectRefs, focused, selectedThreadKey, inSidebar: sidebarPane } = input;
+  const enabled = !input.searching;
+  const environmentId = input.environmentFilter === "all" ? null : input.environmentFilter;
+  const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
+  const splitRole = useSplitRole();
+  const inboxCount = useAtomValue(threadCountsAtom);
+  const onOpenInbox = useCallback(
+    () => selectSplitDetail<DetailRoutes, "ForkInbox">(navigation, splitRole, "ForkInbox"),
+    [navigation, splitRole],
+  );
+  const onOpenToday = useCallback(
+    () =>
+      selectSplitDetail<DetailRoutes, "ForkToday">(navigation, splitRole, "ForkToday", {
+        view: "overview",
+      }),
+    [navigation, splitRole],
+  );
+  const onOpen = useCallback(
+    (thread: Shell) =>
+      selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
+        environmentId: thread.environmentId,
+        threadId: thread.id,
+        title: thread.title,
+        subtitle: "",
+      }),
+    [navigation, splitRole],
+  );
+  const now = useThreadListNow(threads, focused);
   const [needsOpen, setNeedsOpen] = useState(true);
   const [botsOpen, setBotsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -112,8 +147,8 @@ export function useForkHomeSections(input: {
   const resolve = useMessages();
   const [openGroups, setOpenGroups] = useState<ReadonlySet<string>>(() => new Set());
   const [collapsedSections, setCollapsedSections] = useState<ReadonlySet<string>>(() => new Set());
-  const { waiting, rest, bots } = useMemo(() => {
-    if (!enabled) return { waiting: NO_THREADS, rest: threads, bots: NO_THREADS };
+  const { waiting, listed, bots } = useMemo(() => {
+    if (!enabled) return { waiting: NO_THREADS, listed: { threads }, bots: NO_THREADS };
     const split = splitBotThreads(threads);
     const needs = splitNeedsYou(split.others, {
       now,
@@ -127,7 +162,7 @@ export function useForkHomeSections(input: {
     });
     return {
       waiting: needs.waiting,
-      rest: phoneChatRest(needs.rest, now, projectRefs !== null),
+      listed: { threads: phoneChatRest(needs.rest, now, projectRefs !== null) },
       // Bots belong to no project the user filters by.
       bots:
         projectRefs !== null
@@ -140,7 +175,7 @@ export function useForkHomeSections(input: {
     };
   }, [enabled, threads, environmentId, projectRefs, now]);
   const files = useForkBots(bots);
-  const { lists } = useForkBotRanking(bots, input.visible && !botsOpen);
+  const { lists } = useForkBotRanking(bots, focused && !botsOpen);
   const nowMs = Date.parse(now);
   const needsRows = useMemo(
     (): readonly ForkHomeRow[] =>
@@ -239,7 +274,6 @@ export function useForkHomeSections(input: {
     onOpen,
   ]);
   const total = useForkInboxCount();
-  const { onOpenInbox, onOpenToday } = input;
   const inboxRows = useMemo(
     (): readonly ForkHomeRow[] =>
       enabled
@@ -258,18 +292,57 @@ export function useForkHomeSections(input: {
         : NO_ROWS,
     [enabled, total, sidebarPane, onOpenInbox, onOpenToday],
   );
+  const shownWaiting = needsOpen ? waiting : NO_THREADS;
+  const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
+  const needsItems = useMemo(
+    () =>
+      shownWaiting.length === 0
+        ? NO_ITEMS
+        : buildThreadListRowItems<never>({
+            items: shownWaiting.map((thread, index) => ({
+              thread,
+              variant: "card",
+              snoozed: false,
+              pinned: thread.pinnedAt != null,
+              wokeAt: null,
+              isLast: index === shownWaiting.length - 1,
+            })),
+            pendingTasks: [],
+            snoozeLabelNow,
+            resolve,
+          }),
+    [shownWaiting, snoozeLabelNow, resolve],
+  );
+  // Optional so the list can spread it over upstream's `threads`.
+  const listThreads: { readonly threads?: readonly Shell[] } = listed;
   return {
     /** Today and the Inbox lead the list. */
     inboxRows,
     /** The list without them. */
-    rest,
-    waiting: needsOpen ? waiting : NO_THREADS,
+    listed: listThreads,
+    /** The threads that wait on the user, which lead the list under `needsRows`. */
+    needsItems,
     needsRows,
     botRows,
+    inboxCount,
   };
 }
 
-export const sameForkInbox = (
+/** `useMemo` for the list's items, with `needsItems` in front. */
+export function useForkListItems<Item>(
+  needsItems: ReadonlyArray<NoInfer<Item>>,
+  build: () => Item[],
+  deps: DependencyList,
+): Item[] {
+  // oxlint-disable-next-line react/use-memo -- The caller names what `build` reads.
+  const rest = useMemo(build, deps);
+  return useMemo(
+    () => (needsItems.length === 0 ? rest : [...needsItems, ...rest]),
+    [needsItems, rest],
+  );
+}
+
+const sameForkInbox = (
   left: { readonly data: ForkInboxRow },
   right: { readonly data: ForkInboxRow },
 ) =>
@@ -278,7 +351,7 @@ export const sameForkInbox = (
   left.data.sidebarPane === right.data.sidebarPane &&
   left.data.onPress === right.data.onPress;
 
-export const sameForkHeader = (
+const sameForkHeader = (
   left: { readonly data: ForkHeaderRow },
   right: { readonly data: ForkHeaderRow },
 ) =>
@@ -290,10 +363,7 @@ export const sameForkHeader = (
   left.data.query === right.data.query &&
   left.data.sidebarPane === right.data.sidebarPane;
 
-export function sameForkBot(
-  left: { readonly data: ForkBotRow },
-  right: { readonly data: ForkBotRow },
-) {
+function sameForkBot(left: { readonly data: ForkBotRow }, right: { readonly data: ForkBotRow }) {
   const [a, b] = [left.data, right.data];
   if (
     a.bot !== b.bot ||
@@ -326,8 +396,21 @@ export function sameForkBot(
   );
 }
 
+export const forkHomeContent = {
+  forkInbox: sameForkInbox,
+  forkHeader: sameForkHeader,
+  forkBot: sameForkBot,
+};
+
+type Cell<Row> = { readonly item: { readonly data: Row } };
+export const forkHomeRenderers = {
+  forkInbox: ({ item }: Cell<ForkInboxRow>) => <ForkInboxLink {...item.data} />,
+  forkHeader: ({ item }: Cell<ForkHeaderRow>) => <ForkSectionHeader {...item.data} />,
+  forkBot: ({ item }: Cell<ForkBotRow>) => <ForkBotListRow {...item.data} />,
+};
+
 /** Shortcuts above the bots in Chats. */
-export function ForkInboxLink(props: ForkInboxRow) {
+function ForkInboxLink(props: ForkInboxRow) {
   const m = useMessages();
   const theme = useTheme();
   const inset = props.sidebarPane ? 12 : 20;
@@ -373,7 +456,7 @@ export function ForkInboxLink(props: ForkInboxRow) {
   );
 }
 
-export function ForkSectionHeader(props: ForkHeaderRow) {
+function ForkSectionHeader(props: ForkHeaderRow) {
   const m = useMessages();
   const theme = useTheme();
   const color = props.sidebarPane ? theme.drawerForegroundMuted : theme.muted;
@@ -443,7 +526,7 @@ export function ForkSectionHeader(props: ForkHeaderRow) {
   );
 }
 
-export function ForkBotListRow(props: ForkBotRow) {
+function ForkBotListRow(props: ForkBotRow) {
   const theme = useTheme();
   const m = useMessages();
   const { entry } = props;

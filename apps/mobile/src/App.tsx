@@ -291,10 +291,10 @@ const appServiceDisposers = [
   installSubscriptionUsageRefresh(),
   installPermissionUpdateNotice(),
   installThreadOutboxDelivery(),
-  installForkInboxDelivery(), // fork: inbox
   installIdleThreadPages(),
   installComposerAttachmentUploads(),
   startIncomingShareInbox(),
+  installForkInboxDelivery(), // fork: inbox
   installAgentNotificationNavigation(linkToAppPath),
   installAppShortcuts(linkToAppPath),
   installAppUpdateChecks(),

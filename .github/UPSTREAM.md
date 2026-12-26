@@ -9,7 +9,6 @@ Each patch below works independently of the rest of my fork. Pick one to see its
 | Change                                                          | What it touches                      | Patch                                                                     |
 | --------------------------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------- |
 | [Settle from the composer](#settle-from-the-composer)           | Web, desktop and both mobile clients | [Original commit](https://github.com/mimen/sproutcode/commit/ce46195c745) |
-| [Pause the previous preview](#pause-the-previous-preview)       | Web and desktop audio players        | [Isolated commit](https://github.com/mimen/sproutcode/commit/e497accc552) |
 | [Block live providers in tests](#test-server-safeguards)        | Server startup and provider sessions | [Isolated commit](https://github.com/mimen/sproutcode/commit/6d63c950e38) |
 | [Seek in audio attachments](#seek-in-audio-attachment-previews) | Web and desktop attachment controls  | [Extract three files](#seek-in-audio-attachment-previews)                 |
 
@@ -28,18 +27,6 @@ vp test run packages/client-runtime/src/state/{composerDispatch,threadListLayout
 ```
 
 On [c32c30dfd57](https://github.com/pingdotgg/t3code/commit/c32c30dfd57), the commit applied cleanly and 77 tests passed. I also tried both entry points in the fork's web app. The built-in takes precedence over a same-named provider command. Mobile device behavior still needs a check. The [fork's Inbox wiring](https://github.com/mimen/sproutcode/commit/2ecfd2fa758) stays here.
-
-### Pause the previous preview
-
-Start a second preview to pause the first without losing its position. This works across an inline player and the file viewer. The [original test](https://github.com/mimen/sproutcode/commit/493ecc65563) used the fork's seek bar. The isolated test sets the playback position directly. <!-- features: single-audio -->
-
-```bash
-git fetch https://github.com/mimen/sproutcode.git picks/single-audio
-git cherry-pick -x e497accc55253ce60de0f8407169541105f047c6
-vp test run apps/web/src/components/files/forkSingleAudio.browser.test.tsx
-```
-
-Both browser tests passed on [ca6bfa9b2c9](https://github.com/pingdotgg/t3code/commit/ca6bfa9b2c9). The patch covers the shared web player. [Mobile playback](../apps/mobile/src/lib/forkSingleAudio.test.ts) needs a separate parity review.
 
 ### Test server safeguards
 

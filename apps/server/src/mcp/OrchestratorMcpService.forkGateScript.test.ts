@@ -1,5 +1,7 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  CommandId,
   EnvironmentId,
   EventId,
   MessageId,
@@ -15,6 +17,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Result from "effect/Result";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
@@ -23,7 +26,11 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { makeRun, runEvent, threadCreatedEvent } from "../../testkit/PersistenceFixtures.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
@@ -68,7 +75,13 @@ const layerServer = (seedThreads: ReadonlyArray<OrchestrationV2ThreadShell> = []
     environmentDescriptor: environment,
   });
   const layerSupport = seedThreadsLayer(seedThreads).pipe(Layer.provideMerge(layerBase));
-  return McpHttpServer.layerOrchestratorToolkit.pipe(
+  return Layer.mergeAll(
+    McpHttpServer.layerOrchestratorToolkit,
+    McpHttpServer.layerProjectRegistration.pipe(
+      Layer.provide(ProviderRegistryMock.layer([])),
+      Layer.provide(DocumentText.layer.pipe(Layer.provide(NodeServices.layer))),
+    ),
+  ).pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(layerSupport),
   );
@@ -276,6 +289,48 @@ it.effect("a scheduled task keeps the model it was given, also through a later e
     expect(yield* call("list_scheduled_tasks", { projectId })).toMatchObject({
       success: { structuredContent: { tasks: [{ enabled: false, modelSelection }] } },
     });
+  }).pipe(Effect.provide(layerServer())),
+);
+
+it.effect("an agent moves a No project thread into a project, and it keeps its folder", () =>
+  Effect.gen(function* () {
+    const projectId = yield* seedProject;
+    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const server = yield* McpServer.McpServer;
+    const scratch = yield* folders.ensureScratchProject;
+    const threadId = ThreadId.make("move-thread");
+    const worktreePath = `${Option.getOrThrow(yield* folders.scratchRoot)}/2026-01-01-demo`;
+    yield* threads.dispatch({
+      type: "thread.create",
+      createdBy: "user",
+      creationSource: "web",
+      commandId: CommandId.make("move-thread-create"),
+      threadId,
+      projectId: scratch.projectId,
+      title: "Demo",
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "test" },
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath,
+    });
+
+    const moved = yield* server
+      .callTool({ name: "t3_thread_move_project", arguments: { threadId, projectId } })
+      .pipe(
+        Effect.provideService(
+          McpInvocationContext.McpInvocationContext,
+          clientScopeFor({ access: "full-access" }),
+        ),
+        Effect.provideService(McpSchema.McpServerClient, mcpClient),
+        Effect.result,
+      );
+    expect(moved).toMatchObject({
+      _tag: "Success",
+      success: { isError: false, structuredContent: { projectId, threadIds: [threadId] } },
+    });
+    expect(yield* threads.getThreadShell(threadId)).toMatchObject({ projectId, worktreePath });
   }).pipe(Effect.provide(layerServer())),
 );
 

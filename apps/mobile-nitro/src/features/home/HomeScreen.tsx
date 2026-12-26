@@ -1,16 +1,3 @@
-import {
-  ForkBotListRow,
-  type ForkBotRow,
-  type ForkHeaderRow,
-  ForkInboxLink,
-  type ForkInboxRow,
-  ForkSectionHeader,
-  sameForkBot,
-  sameForkHeader,
-  sameForkInbox,
-  useForkHomeSections,
-} from "./ForkHomeSections.tsx"; // fork: bots
-import { threadCountsAtom } from "../../state/forkInboxList.ts"; // fork: inbox
 import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { foldSearchText } from "@t3tools/shared/path";
 import { useAtomValue } from "@effect/atom-react";
@@ -92,6 +79,9 @@ import {
 } from "@t3tools/client-runtime/thread-row-layout";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import { forkHomeContent, forkHomeRenderers } from "./ForkHomeSections.tsx"; // fork: bots
+import type { ForkHomeRows } from "./ForkHomeSections.tsx"; // fork: bots
+import { useForkHomeSections, useForkListItems } from "./ForkHomeSections.tsx"; // fork: bots
 import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import { foldSearchQuery, rankMessageMatches } from "@t3tools/shared/paletteSearch";
 import { msg } from "gt-i18n";
@@ -231,10 +221,6 @@ const NO_HARDWARE_COMMANDS: ReadonlyArray<HardwareKeyboardCommand> = [];
 // Card and slim rows are different view trees; separate cell types let UIKit reuse a cell that
 // already holds the right one, so React updates it instead of rebuilding it mid-scroll.
 type Rows = {
-  // fork: bots, the sections above the threads
-  forkInbox: ForkInboxRow;
-  forkHeader: ForkHeaderRow;
-  forkBot: ForkBotRow;
   shelfGap: null;
   chips: { readonly groups: ReadonlyArray<FilterGroup | ChipButton> };
   group: Parameters<typeof ThreadGroupHeader>[0] & { readonly sidebarPane: boolean };
@@ -279,7 +265,7 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   empty: { readonly title: string; readonly detail: string };
-};
+} & ForkHomeRows; // fork: bots, the sections above the threads
 
 const LIST_END_GAP = 16;
 
@@ -290,16 +276,13 @@ const SHELF_PREFERENCE = {
 } as const;
 
 const chatRenderers: ListRenderers<Rows> = {
-  // fork: bots, the sections above the threads
-  forkInbox: ({ item }) => <ForkInboxLink {...item.data} />,
-  forkHeader: ({ item }) => <ForkSectionHeader {...item.data} />,
-  forkBot: ({ item }) => <ForkBotListRow {...item.data} />,
   shelfGap: ({ item }) => <View layout={{ height: item.height }} />,
   chips: ({ item }) => <MenuChips groups={item.data.groups} inset={20} />,
   group: ({ item }) => <ThreadGroupHeader {...item.data} />,
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
   threadSlim: ({ item }) => <ThreadListRow {...item.data} />,
+  ...forkHomeRenderers, // fork: bots
   pending: ({ item }) => (
     <PendingTaskRow
       task={item.data.task}
@@ -419,10 +402,6 @@ function threadRowCellType(
 }
 
 const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]> = {
-  // fork: bots, the sections above the threads
-  forkInbox: sameForkInbox,
-  forkHeader: sameForkHeader,
-  forkBot: sameForkBot,
   shelfGap: () => true,
   chips: (left, right) => left.key === right.key,
   group: (left, right) =>
@@ -438,6 +417,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   thread: sameThreadRow,
   threadGroup: sameThreadRow,
   threadSlim: sameThreadRow,
+  ...forkHomeContent, // fork: bots
   pending: (left, right) =>
     left.data.task === right.data.task &&
     left.data.jumpHint === right.data.jumpHint &&
@@ -816,48 +796,12 @@ function ChatsContent() {
     projectOptions,
     saveFilters,
   ]);
-  // fork: inbox
-  const inboxCount = useAtomValue(threadCountsAtom);
-  const openInbox = useCallback(
-    () => selectSplitDetail<DetailRoutes, "ForkInbox">(stackNavigation, splitRole, "ForkInbox"),
-    [stackNavigation, splitRole],
-  );
-  // fork: today
-  const openToday = useCallback(
-    () =>
-      selectSplitDetail<DetailRoutes, "ForkToday">(stackNavigation, splitRole, "ForkToday", {
-        view: "overview",
-      }),
-    [stackNavigation, splitRole],
-  );
-  // fork: bots
-  const openForkThread = useCallback(
-    (thread: EnvironmentThreadShell) =>
-      selectSplitDetail<DetailRoutes, "Thread">(stackNavigation, splitRole, "Thread", {
-        environmentId: thread.environmentId,
-        threadId: thread.id,
-        title: thread.title,
-        subtitle: "",
-      }),
-    [stackNavigation, splitRole],
-  );
-  const forkNow = useThreadListNow(threads, focused);
-  const forkSections = useForkHomeSections({
-    threads,
-    enabled: !searching,
-    environmentId: environmentFilter === "all" ? null : environmentFilter,
-    projectRefs,
-    now: forkNow,
-    inboxCount,
-    visible: focused,
-    selectedThreadKey,
-    sidebarPane: inSidebar,
-    onOpen: openForkThread,
-    onOpenInbox: openInbox,
-    onOpenToday: openToday, // fork: today
-  });
-
   const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
+
+  // fork: bots
+  const forkList = { threads, searching, environmentFilter, projectRefs, focused, inSidebar };
+  const forkSections = useForkHomeSections({ ...forkList, selectedThreadKey });
+  const { needsItems, inboxCount } = forkSections;
   const searchEnvironmentIds =
     environmentFilter === "all"
       ? connectedEnvironments.map((environment) => environment.environmentId)
@@ -1071,9 +1015,10 @@ function ChatsContent() {
     () =>
       buildThreadListItems({
         pendingOrder,
-        threads: forkSections.rest, // fork: bots
+        threads,
         environmentId: environmentFilter === "all" ? null : environmentFilter,
         projectRefs,
+        ...forkSections.listed, // fork: bots, only the threads its sections leave
         searchQuery: query,
         messageMatches: searchMatches,
         projectTitleByKey: searchProjectTitleByKey,
@@ -1096,7 +1041,8 @@ function ChatsContent() {
       }),
     [
       pendingOrder,
-      forkSections.rest, // fork: bots
+      threads,
+      forkSections.listed, // fork: bots
       environmentFilter,
       projectRefs,
       query,
@@ -1136,7 +1082,8 @@ function ChatsContent() {
     );
   }, [allPendingTasks, environmentFilter, projectRefs, searchQuery]);
   const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
-  const restItems = useMemo(
+  const items = useForkListItems(
+    needsItems, // fork: bots, first
     () =>
       buildThreadListRowItems({
         items: layout.items,
@@ -1167,32 +1114,6 @@ function ChatsContent() {
       m,
     ],
   );
-
-  // fork: bots. The threads that wait on the user lead the list, under a heading added below.
-  const needsItems = useMemo(
-    () =>
-      forkSections.waiting.length === 0
-        ? []
-        : buildThreadListRowItems({
-            items: forkSections.waiting.map((thread, index) => ({
-              thread,
-              variant: "card",
-              snoozed: false,
-              pinned: thread.pinnedAt != null,
-              wokeAt: null,
-              isLast: index === forkSections.waiting.length - 1,
-            })),
-            pendingTasks: [],
-            snoozeLabelNow,
-            resolve: m,
-          }),
-    [forkSections.waiting, snoozeLabelNow, m],
-  );
-  const items = useMemo(
-    () => (needsItems.length === 0 ? restItems : [...needsItems, ...restItems]),
-    [needsItems, restItems],
-  );
-
   const jumpRows = useMemo(
     () => items.filter((entry) => entry.type === "list-thread" || entry.type === "list-pending"),
     [items],
@@ -1375,12 +1296,12 @@ function ChatsContent() {
       const operate = operateScopes.get(environmentId);
       const projectKey = `${environmentId}:${thread.projectId}`;
       return {
-        inboxCount: inboxCount(thread), // fork: inbox
         project: projectByKey.get(projectKey) ?? null,
         projectDisplayName: projectDisplayNameByKey.get(projectKey) ?? null,
         projectIconFallbacks: projectIconFallbacksByKey.get(projectKey),
         canOperate: operate?.canOperate ?? false,
         operateDenied: operate?.denied ?? false,
+        inboxCount: inboxCount(thread), // fork: inbox
         // Only rows from several environments name theirs.
         environmentLabel:
           environmentCount > 1 ? (labelByEnvironmentId.get(environmentId) ?? null) : null,
@@ -1778,12 +1699,12 @@ function ChatsContent() {
     rowChips,
     gap,
     items,
+    jumpHintByKey,
+    contextFor,
     forkSections.botRows,
     forkSections.needsRows,
     forkSections.inboxRows, // fork: inbox
     needsItems.length,
-    jumpHintByKey,
-    contextFor,
     labelByEnvironmentId,
     machineByEnvironmentId,
     projectIconFallbacksByKey,

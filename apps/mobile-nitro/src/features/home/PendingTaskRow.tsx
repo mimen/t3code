@@ -2,8 +2,8 @@ import { MACHINE_SYMBOLS } from "@t3tools/client-runtime/machine-symbols";
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { forkShownProject } from "@t3tools/client-runtime/thread-row-layout"; // fork: no-project-label
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import { forkShownProject } from "@t3tools/client-runtime/thread-row-layout"; // fork: no-project-label
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
 
@@ -160,13 +160,13 @@ export function PendingTaskRow(props: {
   const sidebarPane = props.sidebarPane === true;
   const rowStyles = themeRowStyles(theme);
   const tone = sidebarPane ? rowStyles.sidebarTone : rowStyles.screenTone;
-  const taskProject = useAtomValue(
+  const project = useAtomValue(
     environmentProjects.projectAtom({
       environmentId: task.environmentId,
       projectId: task.projectId,
     }),
+    (found) => forkShownProject(found), // fork: no-project-label
   );
-  const project = forkShownProject(taskProject); // fork: no-project-label
   const isDraft = "draft" in task;
   const failed = !isDraft && task.failure !== undefined;
   const deleteLabel = isDraft

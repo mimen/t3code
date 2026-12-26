@@ -6,7 +6,7 @@ import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
@@ -69,10 +69,17 @@ export function useQuestionImages(place: Place) {
       />
     );
   };
+  const viewer = <FilePreviewModal source={opened} onRequestClose={() => setOpened(null)} />;
   return {
     renderImage,
     open: setOpened,
-    viewer: <FilePreviewModal source={opened} onRequestClose={() => setOpened(null)} />,
+    viewer,
+    withViewer: (text: ReactNode) => (
+      <>
+        {text}
+        {viewer}
+      </>
+    ),
   };
 }
 

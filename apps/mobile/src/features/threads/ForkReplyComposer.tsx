@@ -31,13 +31,21 @@ import {
   setComposerDraftText,
 } from "../../state/use-composer-drafts";
 import { type ForkQuestions, useForkQuestionAnswer } from "../../state/use-fork-questions";
+import { useThreadListActions } from "../home/useThreadListActions";
 import { ThreadComposer, type ThreadComposerProps } from "./ThreadComposer";
+import { threadTakesListActions } from "@t3tools/client-runtime/state/thread-list";
 
-type Props = ThreadComposerProps & { readonly questions: ForkQuestions | undefined };
+type Props = ThreadComposerProps & {
+  readonly questions: ForkQuestions | undefined;
+  /** A command about the thread, such as `/settle`, can run now. */
+  readonly canRunThreadCommand: boolean;
+};
 
 /** The thread's composer. While a question is attached, what it holds is the answer to it. */
-export function ForkReplyComposer({ questions, ...props }: Props) {
+export function ForkReplyComposer({ questions, canRunThreadCommand, ...props }: Props) {
   const gt = useGT();
+  const { settleThread } = useThreadListActions();
+  const settles = canRunThreadCommand && threadTakesListActions(props.selectedThread);
   const attached = questions?.draftKey ? questions.attached : null;
   const answer = useForkQuestionAnswer(questions ?? null, attached);
   const files = useReplyFiles(questions?.draftKey ?? null, props.serverConfig);
@@ -53,6 +61,7 @@ export function ForkReplyComposer({ questions, ...props }: Props) {
     return (
       <ThreadComposer
         {...props}
+        onSettleThread={settles ? () => void settleThread(props.selectedThread) : undefined}
         onChangeDraftMessage={(text) => {
           if (ref) questionReplies.noteMessageTyping(ref, true);
           props.onChangeDraftMessage(text);

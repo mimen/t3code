@@ -1,7 +1,4 @@
-import {
-  forkSignInInput,
-  type ForkSignInTarget,
-} from "@t3tools/client-runtime/state/thread-requests"; // fork: inbox
+import { ForkChangeAccount, forkStartFor, type ForkSignInTarget } from "./ForkChangeAccount"; // fork: inbox
 import { canSignOutOfAcpAgent } from "@t3tools/client-runtime/acp-sessions";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -105,7 +102,8 @@ export function ProviderAccount({
     setCheckedDuringInstall(provider.checkedAt);
   }
   const options = { reportFailure: false, reportDefect: false };
-  const start = useAtomCommand(serverEnvironment.startProviderAuth, options);
+  const startAuth = useAtomCommand(serverEnvironment.startProviderAuth, options);
+  const start = forkStartFor(inbox, startAuth); // fork: inbox
   const respond = useAtomCommand(serverEnvironment.respondProviderAuth, options);
   const complete = useAtomCommand(serverEnvironment.completeProviderAuth, options);
   const cancel = useAtomCommand(serverEnvironment.cancelProviderAuth, options);
@@ -195,7 +193,6 @@ export function ProviderAccount({
   const signInDisabled = disabled || state === null;
   const signOutOfAgent = canSignOutOfAcpAgent(provider);
   const canSignOut =
-    !inbox &&
     !active &&
     (signOutOfAgent || (signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate)));
   const signOutBlocked =
@@ -228,7 +225,7 @@ export function ProviderAccount({
     id: `method:${method.id}`,
     title: method.name,
   }));
-  const removableMethods = methods.filter((method) => method.canRemove);
+  const removableMethods = methods.filter((method) => !inbox && method.canRemove); // fork: inbox
   const removeActions: MenuAction[] = removableMethods.length
     ? [
         {
@@ -245,13 +242,7 @@ export function ProviderAccount({
     : [];
   function startSignIn(methodId?: string) {
     setRequestedMethod(methodId ?? null);
-    void run(
-      () =>
-        start({
-          environmentId,
-          input: { instanceId, ...(methodId ? { methodId } : {}), ...forkSignInInput(inbox) },
-        }), // fork: inbox
-    );
+    void run(() => start(methodId ? { environmentId, input: { instanceId, methodId } } : target));
   }
   function signOut() {
     if (signOutBlocked !== null) {
@@ -358,7 +349,6 @@ export function ProviderAccount({
         ]
       : []),
   ];
-  const showSignIn = canSignIn && (!signedIn || inbox !== undefined); // fork: inbox
   const trailing = pending ? (
     <View className="h-11 w-11 items-center justify-center">
       <AppActivityIndicator colorClassName="accent-icon" />
@@ -397,6 +387,8 @@ export function ProviderAccount({
         void run(() => cancel({ environmentId, input: { instanceId, flowId: state.flowId! } }));
       }}
     />
+  ) : inbox && signedIn ? ( // fork: inbox
+    <ForkChangeAccount {...{ canSignIn, signInDisabled, methodActions, onMenuAction }} />
   ) : !inbox && (signedIn || signOutOfAgent) && !active && accountActions.length > 0 ? (
     <Menu
       accessible
@@ -408,31 +400,29 @@ export function ProviderAccount({
     >
       <ControlPill icon="ellipsis" accessibilityLabel={gt`${{ provider: name }} account options`} />
     </Menu>
-  ) : showSignIn && methodActions.length > 1 && !signInDisabled ? (
+  ) : canSignIn && !signedIn && methodActions.length > 1 && !signInDisabled ? (
     <Menu
       accessible
       accessibilityRole="button"
-      accessibilityLabel={signedIn ? gt`Change account` : gt`Sign in to ${{ provider: name }}`}
-      title={signedIn ? gt`Change account` : gt`Sign in with`}
-      actions={inbox ? methodActions : [...methodActions, ...removeActions]}
+      accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
+      title={gt`Sign in with`}
+      actions={[...methodActions, ...removeActions]}
       onPressAction={({ nativeEvent }) => onMenuAction(nativeEvent.event)}
     >
       <ControlPill
         variant="primary"
-        label={signedIn ? gt`Change account` : gt`Sign in`}
-        accessibilityLabel={signedIn ? gt`Change account` : gt`Sign in to ${{ provider: name }}`}
+        label={gt`Sign in`}
+        accessibilityLabel={gt`Sign in to ${{ provider: name }}`}
       />
     </Menu>
-  ) : showSignIn ? (
+  ) : canSignIn && !signedIn ? (
     <ControlPill
       variant="primary"
-      label={signedIn ? gt`Change account` : usesCredentials ? gt`Connect` : gt`Sign in`}
+      label={usesCredentials ? gt`Connect` : gt`Sign in`}
       accessibilityLabel={
-        signedIn
-          ? gt`Change account`
-          : usesCredentials
-            ? gt`Connect to ${{ provider: name }}`
-            : gt`Sign in to ${{ provider: name }}`
+        usesCredentials
+          ? gt`Connect to ${{ provider: name }}`
+          : gt`Sign in to ${{ provider: name }}`
       }
       disabled={signInDisabled}
       onPress={() => startSignIn()}

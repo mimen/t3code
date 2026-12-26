@@ -2,8 +2,8 @@ import { ForkReplyComposer } from "./ForkReplyComposer"; // fork: inbox
 import { ForkThreadInbox } from "./ForkThreadInbox"; // fork: inbox
 import { useForkQuestionJump } from "./forkQuestionPlaces"; // fork: inbox
 import { typingCardAtom } from "../../state/fork-card-typing"; // fork: inbox
-import { PendingUserInputCard } from "./PendingUserInputCard";
-import { type ForkQuestions, ForkQuestionsContext } from "../../state/use-fork-questions"; // fork: inbox
+import type { ForkQuestions } from "../../state/use-fork-questions"; // fork: inbox
+import { splitQuestions } from "@t3tools/client-runtime/state/thread-requests"; // fork: inbox
 import { leadingBoundary } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { ChildThreadApprovals } from "./ChildThreadApprovals";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
@@ -68,6 +68,7 @@ import {
   deriveContentSideInsets,
   type NativeLayoutMetrics,
 } from "../../lib/reserved-regions";
+import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type {
@@ -90,7 +91,6 @@ import {
 import {
   declinePendingApprovals,
   sendApprovalFeedback,
-  splitQuestions, // fork: inbox
   type ApprovalResponder,
   type ThreadUserInputQuestion,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -106,7 +106,6 @@ import {
   providerGoalControls,
 } from "@t3tools/client-runtime/state/thread-execution";
 import { resolveSubagentPillSegment } from "@t3tools/client-runtime/state/thread-subagents";
-import { threadTakesListActions } from "@t3tools/client-runtime/state/thread-list";
 import {
   formatModelSelectionEffort,
   type ProviderSubagentStatus,
@@ -167,7 +166,6 @@ import {
 import { useNativeWorkspaceColumnsSupported } from "../../native/NativeWorkspaceColumns";
 import { useDeviceType, useNativeColumnLayoutMetrics } from "../../native/native-layout-metrics";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
-import { useThreadListActions } from "../home/useThreadListActions";
 import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import type { ComposerEditorHandle } from "../../components/ComposerEditor";
 import type { StatusTone } from "../../components/StatusPill";
@@ -178,7 +176,7 @@ import {
 } from "../../state/use-composer-drafts";
 import type { AttachPreviewFile } from "../../lib/mediaActionsSource";
 import type { ComposerMediaSource } from "../../lib/composerImages";
-import { RenderErrorBoundary, RenderFailureView } from "../../components/RenderErrorBoundary";
+import { ForkFeedBoundary as RenderErrorBoundary, RenderFailureView } from "./ForkFeedBoundary"; // fork: inbox
 import {
   ANDROID_READING_MAX_WIDTH,
   CHAT_CONTENT_MAX_WIDTH,
@@ -240,6 +238,7 @@ import { ManagedRuntimeModeNotice } from "./ManagedRuntimeModeNotice";
 import { FreshSessionNotice } from "./FreshSessionNotice";
 import { ComposerFeedback } from "./ComposerFeedback";
 import { ComposerUsageLimits } from "./ComposerUsageLimits";
+import { PendingUserInputCard } from "./PendingUserInputCard";
 import { ProviderSubagentBar } from "./ProviderSubagentBar";
 import { ThreadCreationFailedCard } from "./ThreadCreationFailedCard";
 import {
@@ -666,6 +665,10 @@ function ThreadDetailBody(
   const nativeMetrics = usesNativeWorkspaceColumns ? columnMetrics : screenMetrics;
   const controlInsets = deriveBottomControlInsets(nativeMetrics);
   const selectedThreadKey = scopedThreadKey(props.environmentId, props.selectedThread.id);
+  // fork: inbox
+  const typingInCard = useAtomValue(typingCardAtom(selectedThreadKey)) !== null;
+  const offeredJump = useForkQuestionJump(props.forkQuestions, selectedThreadKey);
+  const questionJump = typingInCard ? null : offeredJump;
   const childThreadInputs = useChildThreadInputs({
     environmentId: props.environmentId,
     threadId: props.selectedThread.id,
@@ -1011,10 +1014,6 @@ function ThreadDetailBody(
     setGoalSheetThreadKey(null);
   }
   const goalSheetOpen = goalSheetThreadKey === selectedThreadKey && goalPresentation !== null;
-  // fork: inbox
-  const typingInCard = useAtomValue(typingCardAtom(selectedThreadKey)) !== null;
-  const offeredJump = useForkQuestionJump(props.forkQuestions, selectedThreadKey);
-  const questionJump = typingInCard ? null : offeredJump;
   const floatingStatus = ((): FloatingWorkingStatus | null => {
     const connectionStatus = connectionFloatingStatus(
       {
@@ -1136,7 +1135,14 @@ function ThreadDetailBody(
         if (item.type === "user_message" || item.type === "assistant_message") {
           return item.messageId === jumpMessageId;
         }
-        return String(item.id) === String(jumpMessageId); // fork: inbox
+        if (String(item.id) === String(jumpMessageId)) return true; // fork: inbox
+        return (
+          String(item.id) === String(jumpMessageId) &&
+          (item.type === "proposed_plan" ||
+            (item.type === "dynamic_tool" &&
+              item.status === "completed" &&
+              htmlRenderFromToolItem(item) !== undefined))
+        );
       }),
     [jumpMessageId],
   );
@@ -1211,8 +1217,6 @@ function ThreadDetailBody(
     if (!target) Dialog.alert(messages(FORK_UNAVAILABLE));
     else if (consumeCommand()) fork(target);
   };
-  const { settleThread } = useThreadListActions();
-  const settleAvailable = canRunThreadCommand && threadTakesListActions(props.selectedThread);
   const freshSessionAvailable =
     canRunThreadCommand &&
     props.selectedThread.latestRun != null &&
@@ -1740,9 +1744,9 @@ function ThreadDetailBody(
   });
 
   const handleUseArtifactTemplate = useStableCallback((template: CodexArtifactTemplate) => {
-    props.forkQuestions?.release(); // fork: inbox
     const draftMessage =
       props.composerDraftKey === null ? "" : getComposerDraftSnapshot(props.composerDraftKey).text;
+    props.forkQuestions?.release(); // fork: inbox
     const prompt = codexArtifactTemplatePromptToAppend(draftMessage, template);
     const nextDraft =
       prompt === null
@@ -1936,6 +1940,7 @@ function ThreadDetailBody(
             }
           />
           <RenderErrorBoundary
+            questions={props.forkQuestions} // fork: inbox
             key={selectedThreadKey}
             resetKeys={[props.threadCwd]}
             renderFallback={(fallback) => (
@@ -1949,17 +1954,14 @@ function ThreadDetailBody(
             <WorkspaceMutationIdProvider threadRef={props.selectedThreadDetailRef}>
               <ColumnWidth width={columnWidth}>
                 <McpServerIconsProvider environmentId={props.environmentId}>
-                  {/* fork: inbox */}
-                  <ForkQuestionsContext value={props.forkQuestions ?? null}>
-                    {props.selectedThreadFeed !== undefined ? (
-                      <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
-                    ) : (
-                      <ThreadTimelineFeed
-                        {...feedProps}
-                        pendingCreationMessage={props.pendingCreationMessage ?? null}
-                      />
-                    )}
-                  </ForkQuestionsContext>
+                  {props.selectedThreadFeed !== undefined ? (
+                    <ThreadFeed {...feedProps} feed={props.selectedThreadFeed} />
+                  ) : (
+                    <ThreadTimelineFeed
+                      {...feedProps}
+                      pendingCreationMessage={props.pendingCreationMessage ?? null}
+                    />
+                  )}
                 </McpServerIconsProvider>
               </ColumnWidth>
             </WorkspaceMutationIdProvider>
@@ -2329,6 +2331,7 @@ function ThreadDetailBody(
                       {/* fork: inbox */}
                       <ForkReplyComposer
                         questions={props.draftMode ? undefined : props.forkQuestions}
+                        canRunThreadCommand={canRunThreadCommand} // fork: settle-command
                         isDraft={Boolean(props.draftMode)}
                         canOperateThread={props.canOperateThread}
                         reportedModelSelection={reportedModelSelection}
@@ -2359,11 +2362,6 @@ function ThreadDetailBody(
                           hasCompactableConversation && !props.isCompacting
                         }
                         onForkLatest={forkTarget && !forking ? forkLatest : undefined}
-                        onSettleThread={
-                          settleAvailable
-                            ? () => void settleThread(props.selectedThread)
-                            : undefined
-                        }
                         {...(freshSessionAvailable
                           ? {
                               onFreshSession: () => setFreshSessionPending(selectedThreadKey, true),

@@ -23,11 +23,14 @@ export const environmentPresentations = createEnvironmentPresentationAtoms({
 
 export const mcpFailuresByEnvironmentAtom = createMcpFailuresAtom(environmentPresentations);
 
-export const {
-  connectedEnvironmentIdsAtom,
-  identitiesAtom: environmentIdentitiesAtom,
-  environmentsAtom: environmentSummariesAtom, // fork: inbox
-} = createEnvironmentSummaryAtoms({
+export const { connectedEnvironmentIdsAtom, identitiesAtom: environmentIdentitiesAtom } =
+  createEnvironmentSummaryAtoms({
+    catalogValueAtom: environmentCatalog.catalogValueAtom,
+    presentationAtom: environmentPresentations.presentationAtom,
+  });
+
+// fork: inbox
+export const { environmentsAtom: environmentSummariesAtom } = createEnvironmentSummaryAtoms({
   catalogValueAtom: environmentCatalog.catalogValueAtom,
   presentationAtom: environmentPresentations.presentationAtom,
 });

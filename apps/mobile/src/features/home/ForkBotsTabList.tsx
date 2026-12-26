@@ -48,6 +48,11 @@ export type ForkBotsTabItem = {
   readonly entry: Exclude<ForkBotsTabEntry, { kind: "owned" }>;
 };
 
+const isThreadRow = (item: {
+  readonly type: string;
+}): item is Extract<ThreadListRowItem, { readonly type: "list-thread" }> =>
+  item.type === "list-thread";
+
 export function isForkBotsTabItem(item: { readonly type: string }): item is ForkBotsTabItem {
   return item.type === "list-fork-bot";
 }
@@ -266,8 +271,8 @@ export function useForkBotsTab(input: {
       <ForkBotsLabel entry={item.entry} pane={input.pane} />
     );
 
-  const frame = (item: Extract<ThreadListRowItem, { type: "list-thread" }>, node: ReactNode) => {
-    if (!active) return node;
+  const frame = (item: { readonly type: string }, node: ReactNode) => {
+    if (!active || !isThreadRow(item)) return node;
     if (input.searching) {
       const owner = ownerOf(item.item.thread);
       return (

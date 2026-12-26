@@ -1,3 +1,4 @@
+import { type ForkPreferences, forkPreferences } from "./forkPreferences"; // fork: bots, scratch-machine
 import { ThreadSwipePreferences } from "@t3tools/client-runtime/state/thread-list";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { IssueInvolvement, IssueListSort, IssueListState } from "@t3tools/contracts/issue";
@@ -128,7 +129,8 @@ const ThreadProject = Schema.Struct({
 });
 const isThreadProject = Schema.is(ThreadProject);
 
-export interface Preferences {
+export interface Preferences extends ForkPreferences {
+  // fork: bots, scratch-machine
   readonly readAloud?: ReadAloudSettings;
   readonly navigationTabOrder?: readonly string[];
   readonly hiddenNavigationTabs?: readonly string[];
@@ -201,7 +203,6 @@ export interface Preferences {
   readonly workflowQuestionKind?: string;
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
-  readonly forkScratchEnvironmentId?: string; // fork: scratch-machine
   readonly modelFavorites?: ReadonlyArray<{
     readonly provider: ProviderInstanceId;
     readonly model: string;
@@ -210,8 +211,6 @@ export interface Preferences {
   readonly threadListSnoozedShelfExpanded?: boolean;
   readonly threadListWorkingShelfExpanded?: boolean;
   readonly threadListCollapsedProjectFolders?: readonly string[];
-  readonly forkKeptBots?: readonly string[]; // fork: bot suggestions
-  readonly forkDismissedBots?: readonly string[];
   /** Thread groups collapsed or expanded away from how their section starts. */
   readonly threadListToggledGroups?: readonly string[];
   readonly threadListFilters?: ThreadListFilters;
@@ -323,14 +322,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     workflowQuestionKind?: string;
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
-    forkScratchEnvironmentId?: string; // fork: scratch-machine
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
     threadListWorkingShelfExpanded?: boolean;
     threadListCollapsedProjectFolders?: readonly string[];
-    forkKeptBots?: readonly string[]; // fork: bot suggestions
-    forkDismissedBots?: readonly string[];
     threadListToggledGroups?: readonly string[];
     threadListFilters?: ThreadListFilters;
     threadSearchHistory?: ReadonlyArray<string>;
@@ -551,9 +547,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isThreadProject(parsed.lastThreadProject)) {
     preferences.lastThreadProject = parsed.lastThreadProject;
   }
-  if (typeof parsed.forkScratchEnvironmentId === "string") {
-    preferences.forkScratchEnvironmentId = parsed.forkScratchEnvironmentId; // fork: scratch-machine
-  }
   if (Array.isArray(parsed.modelFavorites)) {
     preferences.modelFavorites = parsed.modelFavorites.filter(
       (favorite) =>
@@ -582,11 +575,6 @@ function sanitizePreferences(parsed: Preferences): Preferences {
       parsed.threadListCollapsedProjectFolders,
     );
   }
-  // fork: bot suggestions
-  if (Array.isArray(parsed.forkKeptBots))
-    preferences.forkKeptBots = uniqueKeys(parsed.forkKeptBots);
-  if (Array.isArray(parsed.forkDismissedBots))
-    preferences.forkDismissedBots = uniqueKeys(parsed.forkDismissedBots);
   if (Array.isArray(parsed.threadListToggledGroups)) {
     preferences.threadListToggledGroups = uniqueKeys(parsed.threadListToggledGroups);
   }
@@ -608,7 +596,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (Array.isArray(parsed.issueSavedViews)) {
     preferences.issueSavedViews = parsed.issueSavedViews.filter(isIssueSavedView);
   }
-  return preferences;
+  return { ...preferences, ...forkPreferences(parsed) }; // fork: bots, scratch-machine
 }
 
 const make = Effect.fn("MobilePreferencesStore.make")(function* () {

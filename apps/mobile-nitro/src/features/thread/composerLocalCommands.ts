@@ -1,4 +1,6 @@
-import { splitQuestions } from "@t3tools/client-runtime/state/thread-requests"; // fork: inbox
+import { openFormsAtom } from "../../state/forkOpenForms.ts"; // fork: inbox
+import { threadTakesListActions } from "@t3tools/client-runtime/state/thread-list";
+import { settleThread } from "../home/threadListActions.ts"; // fork: settle-command
 import { useAtomValue } from "@effect/atom-react";
 import { FORK_UNAVAILABLE } from "@t3tools/client-runtime/state/composer-dispatch";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/models";
@@ -10,7 +12,6 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { threadTakesListActions } from "@t3tools/client-runtime/state/thread-list";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   type CodexFeedbackSubmission,
@@ -41,7 +42,6 @@ import { msg } from "gt-i18n";
 
 import { confirm, showAlert } from "../../ui/uikit.ts";
 import { useForkFromRun } from "./ForkButton.tsx";
-import { settleThread } from "../home/threadListActions.ts";
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { randomUUID, t3Platform } from "../../platform/native.ts";
@@ -87,7 +87,7 @@ export function useComposerLocalCommands(
   // Saving a queued message's edit keeps `/clear` and `/usage-limits` as its text.
   const editingQueuedMessage = useQueuedRunEdit(hasThread ? threadRef : null) !== null;
   const pendingAtom = hasThread
-    ? environmentThreadDetails.pendingRequestsAtom(threadRef)
+    ? openFormsAtom(environmentThreadDetails.pendingRequestsAtom(threadRef)) // fork: inbox
     : NO_SHELL;
   const pending = useAtomValue(pendingAtom);
   const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
@@ -95,7 +95,7 @@ export function useComposerLocalCommands(
     canOperate &&
     !editingQueuedMessage &&
     !pending?.approvals.length &&
-    !splitQuestions(pending?.userInputs ?? []).forms.length; // fork: inbox
+    !pending?.userInputs.length;
   const forkTargetAtom = environmentThreadDetails.latestForkTargetAtom(
     hasThread && handlesFork ? threadRef : null,
   );
@@ -110,7 +110,7 @@ export function useComposerLocalCommands(
     );
     if (!navigation.isFocused() || !isCurrentQueuedRunEdit(threadRef, null)) return;
     const current = appAtomRegistry.get(pendingAtom);
-    if (current?.approvals.length || splitQuestions(current?.userInputs ?? []).forms.length) return; // fork: inbox
+    if (current?.approvals.length || current?.userInputs.length) return;
     if (!target) void showAlert(m(FORK_UNAVAILABLE), "");
     else if (consumeCommand()) await fork(target);
   };
@@ -136,13 +136,14 @@ export function useComposerLocalCommands(
     provider,
     modelSelection: picks.selection,
     runtimeMode: picks.runtimeMode,
-    sideChatUnavailableReason,
-    handlesFork,
-    forkLatest: forkTarget && !busy ? forkLatest : undefined,
+    // fork: settle-command
     settleThread:
       handlesFork && shell !== null && threadTakesListActions(shell)
         ? () => void settleThread(shell)
         : undefined,
+    sideChatUnavailableReason,
+    handlesFork,
+    forkLatest: forkTarget && !busy ? forkLatest : undefined,
     offersFreshSession:
       hasThread &&
       !editingQueuedMessage &&

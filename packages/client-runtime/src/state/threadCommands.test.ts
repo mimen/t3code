@@ -502,6 +502,34 @@ describe("remote thread lifecycle commands", () => {
     ),
   );
 
+  // fork: bots
+  it.effect.each(["setBot", "editOwner"] as const)(
+    "drops %s after the history was rewound",
+    (name) =>
+      Effect.gen(function* () {
+        const h = yield* makeHarness();
+        const source = h.snapshotAtom(ENVIRONMENT_ID);
+        const rewound = { ...SNAPSHOT, snapshotSequence: 10 };
+        h.registry.set(source, rewound);
+        const input = {
+          threadId: THREAD_ID,
+          botId: "chief-of-staff",
+          change: "add" as const,
+          ownerBotThreadId: ThreadId.make("thread:bot"),
+        };
+        const change = yield* Effect.forkChild(
+          h.commands[name].run(h.registry, { environmentId: ENVIRONMENT_ID, input }),
+          { startImmediately: true },
+        );
+        const request = yield* Queue.take(h.requests);
+        expect(h.registry.get(h.visibleAtom)).not.toBe(rewound);
+        yield* Deferred.succeed(request.reply, { sequence: 11 });
+        yield* Fiber.join(change);
+        h.registry.set(h.history(ENVIRONMENT_ID), { synchronizedSession: {} as RpcSession });
+        yield* waitFor(h.registry, h.visibleAtom, (visible) => visible === rewound);
+      }),
+  );
+
   it.effect("keeps the preview after acknowledgement until the matching shell update arrives", () =>
     Effect.gen(function* () {
       const h = yield* makeHarness();

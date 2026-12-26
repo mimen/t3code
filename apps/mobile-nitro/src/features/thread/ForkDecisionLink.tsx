@@ -1,15 +1,31 @@
-import type { ThreadFeedActivity } from "@t3tools/client-runtime/work-log/thread-feed";
-import type { getQuestionAnswerHistory } from "@t3tools/client-runtime/work-log/user-input";
+import {
+  forkInboxDetail,
+  type ThreadFeedActivity,
+} from "@t3tools/client-runtime/work-log/thread-feed";
+import {
+  getQuestionAnswerHistory,
+  userInputRequestQuestions,
+} from "@t3tools/client-runtime/work-log/user-input";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-i18n";
 import { Text, View } from "nitro-ui-renderer";
-import { useState, type ReactNode } from "react";
+import { createContext, useContext, useState } from "react";
 import { useMessages } from "../../i18n/messages.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
+import { MessageMarkdown } from "./MessageMarkdown.tsx";
 
 const line = { flexDirection: "row", alignItems: "center", minHeight: 32, gap: 6 } as const;
-type Jump = (id: string) => void;
+
+/** Goes to a question, its answer, or the work it led to. The thread's timeline provides it. */
+export const ForkJumpContext = createContext<(id: string) => void>(() => {});
+
+/** The question a row stands for, which the row then leads with. */
+export function forkQuestionLead({ projectedItem: { item } }: ThreadFeedActivity) {
+  if (item.type !== "user_input_request" || !item.questions[0]?.forkRevision) return undefined;
+  return item.questions[0].question;
+}
 
 export function ForkQuestionLead({
   question,
@@ -64,13 +80,8 @@ export function ForkQuestionLead({
   );
 }
 
-export function ForkDecisionLink({
-  link,
-  jump,
-}: {
-  link: NonNullable<ThreadFeedActivity["forkLink"]>;
-  jump: Jump;
-}) {
+export function ForkDecisionLink({ link }: { link: NonNullable<ThreadFeedActivity["forkLink"]> }) {
+  const jump = useContext(ForkJumpContext);
   const theme = useTheme();
   return (
     <Pressable onPress={() => jump(link.target)} layout={line}>
@@ -82,22 +93,24 @@ export function ForkDecisionLink({
   );
 }
 
-export function ForkDecisionBody({
+export function ForkDecisionDetail({
   row,
-  jump,
-  entries,
-  children,
+  threadRef,
 }: {
   row: ThreadFeedActivity;
-  jump: Jump;
-  entries: ReturnType<typeof getQuestionAnswerHistory>["entries"];
-  children: ReactNode;
+  threadRef: ScopedThreadRef;
 }) {
+  const jump = useContext(ForkJumpContext);
   const [open, setOpen] = useState(false);
   const theme = useTheme();
   const m = useMessages();
   const { item, visibility, sourceThreadId } = row.projectedItem;
-  if (item.type !== "user_input_request") return null;
+  const decision = forkInboxDetail(item, m);
+  if (item.type !== "user_input_request" || !decision) return null;
+  const { questionAnswer } = row.workEntry;
+  const entries = questionAnswer
+    ? getQuestionAnswerHistory(questionAnswer, userInputRequestQuestions(item), m).entries
+    : [];
   const answer = item.questionAnswer?.requestId === item.requestId;
   const text = entries
     .map((entry) => entry.text)
@@ -161,7 +174,7 @@ export function ForkDecisionBody({
           </Text>
           <Icon name={open ? "chevron.up" : "chevron.down"} size={10} color={theme.iconSubtle} />
         </Pressable>
-        {open ? children : null}
+        {open ? <MessageMarkdown threadRef={threadRef} text={decision} /> : null}
       </View>
     </View>
   );

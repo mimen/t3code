@@ -1336,18 +1336,18 @@ class HybridT3UIKit : HybridT3UIKitSpec(), ActivityAttachment {
 
   override fun updateImageViewer(index: Double, url: String) {}
 
-  // fork: inbox
-  override fun setContentBackSwipe(view: HybridViewSpec, enabled: Boolean) {}
-
-  // fork: inbox
-  override fun prefersReducedMotion(): Boolean = false
-
   override fun impactHaptic() {
     mainHandler.post {
       val activity = runCatching { AndroidHost.activity }.getOrNull() ?: return@post
       activity.window.decorView.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
   }
+
+  // fork: inbox
+  override fun setContentBackSwipe(view: HybridViewSpec, enabled: Boolean) {}
+
+  // fork: inbox
+  override fun prefersReducedMotion(): Boolean = false
 
   override fun isHitchRecording(): Boolean = AndroidHitchMonitor.isEnabled(AndroidHost.context)
 

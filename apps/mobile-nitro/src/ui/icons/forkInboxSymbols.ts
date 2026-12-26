@@ -1,6 +1,7 @@
 import { Platform } from "nitro-ui-core";
 import type { ImageLoader } from "nitro-ui-renderer/hybrids";
 
+import { glyphIcons } from "./index.ts";
 import bolt from "./fork/tabler-bolt-filled.svg";
 import directions from "./fork/tabler-direction-sign.svg";
 import history from "./fork/tabler-history.svg";
@@ -13,7 +14,7 @@ import thumbUp from "./fork/tabler-thumb-up.svg";
 import terminal from "./fork/tabler-terminal-2.svg";
 
 /** Fork: the Inbox's own glyph, and Android's icons for the SF Symbols only the Inbox uses. */
-export const forkInboxSymbols: Readonly<Record<string, ImageLoader>> = {
+const forkInboxSymbols: Readonly<Record<string, ImageLoader>> = {
   "server-off": serverOff,
   ...(Platform.OS === "android"
     ? {
@@ -29,3 +30,6 @@ export const forkInboxSymbols: Readonly<Record<string, ImageLoader>> = {
       }
     : {}),
 };
+
+// Joins upstream's glyphs, which win where both have a name. The home screen loads this before any icon draws.
+for (const [name, image] of Object.entries(forkInboxSymbols)) glyphIcons[name] ??= image;

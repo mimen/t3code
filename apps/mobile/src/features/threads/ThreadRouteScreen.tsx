@@ -1,5 +1,6 @@
 import { useForkQuestions } from "../../state/use-fork-questions"; // fork: inbox
 import { useSelectedThreadPendingRequests } from "../../state/use-thread-detail"; // fork: inbox
+import { forkBotWaitingLine } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
 import * as Dialog from "../../components/ui/Dialog";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
@@ -35,7 +36,6 @@ import {
   type ComponentProps,
   type ReactNode,
 } from "react";
-import { forkBotWaitingLine } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
 import { msg, useGT, useMessages } from "gt-react-native";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

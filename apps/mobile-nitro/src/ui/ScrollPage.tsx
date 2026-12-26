@@ -63,6 +63,10 @@ function createScrollPageDataSource() {
  */
 export function ScrollPage(props: {
   readonly children: ReactNode;
+  readonly bottomAccessory?: ReactNode; // fork: inbox
+  /** fork: inbox. Moves a lazy page to the child with this key. */
+  readonly forkAnchor?: { readonly key: string; readonly alignment: number } | undefined;
+  readonly onForkScroll?: ((offset: number) => void) | undefined;
   readonly gap?: number;
   readonly paddingTop?: number;
   readonly paddingBottom?: number;
@@ -76,10 +80,6 @@ export function ScrollPage(props: {
    * text fields, since a List is the only scroller KeyboardInset lifts above the keyboard.
    */
   readonly lazy?: boolean;
-  readonly bottomAccessory?: ReactNode; // fork: inbox
-  /** fork: inbox. Moves a lazy page to the child with this key. */
-  readonly forkAnchor?: { readonly key: string; readonly alignment: number } | undefined;
-  readonly onForkScroll?: ((offset: number) => void) | undefined;
   /** Scrolls a `lazy` page to the child with this key, once for each new object. */
   readonly scrollTo?: { readonly key: string } | null;
 }) {
@@ -105,6 +105,13 @@ export function ScrollPage(props: {
   const gap = props.gap ?? 0;
   const inset = props.paddingHorizontal ?? 0;
 
+  // fork: inbox. React prefixes the key a child was given.
+  const anchorKey = props.forkAnchor
+    ? flattenFragments(props.children)
+        .map((node) => (isValidElement(node) ? String(node.key) : ""))
+        .find((key) => key.endsWith(`$${props.forkAnchor!.key}`))
+    : undefined;
+
   // The native List owns its rows outside React, so each render hands it the current children.
   useEffect(() => {
     if (eager || rows === null) return;
@@ -117,13 +124,6 @@ export function ScrollPage(props: {
       })),
     );
   });
-
-  // fork: inbox. React prefixes the key a child was given.
-  const anchorKey = props.forkAnchor
-    ? flattenFragments(props.children)
-        .map((node) => (isValidElement(node) ? String(node.key) : ""))
-        .find((key) => key.endsWith(`$${props.forkAnchor!.key}`))
-    : undefined;
 
   if (eager || rows === null) {
     return (
@@ -161,7 +161,6 @@ export function ScrollPage(props: {
           top: props.paddingTop ?? 0,
           bottom: props.paddingBottom ?? 0,
         }}
-        layout={{ flex: 1 }}
         // fork: inbox
         {...(anchorKey && props.forkAnchor
           ? {
@@ -171,6 +170,7 @@ export function ScrollPage(props: {
         {...(props.onForkScroll
           ? { onScroll: (event) => props.onForkScroll?.(event.contentOffset.y) }
           : {})}
+        layout={{ flex: 1 }}
         {...(scrollTo === null || scrollTo === reached
           ? {}
           : // Children.toArray prefixes the keys it is given.

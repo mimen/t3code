@@ -1,5 +1,4 @@
-import { forkPaletteBotIdentity } from "@t3tools/client-runtime/state/fork-bot-search"; // fork: bots
-import { useForkBots } from "../../state/forkBots.ts"; // fork: bots
+import { useForkPaletteItems } from "./forkPaletteBots.ts"; // fork: bots, today
 import { ForkBotIcon } from "../home/ForkBotIcon.tsx"; // fork: bots
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
@@ -165,6 +164,9 @@ type PaletteListRow = {
   status: { readonly text: string; readonly footer: boolean };
 };
 
+/** fork: bots. After "@" only bots are listed, so no environment is asked for messages. */
+const NO_SEARCH_SCOPE = { projectIdsByEnvironment: {} };
+
 type PaletteHandlers = {
   readonly select: (item: CommandPaletteResult) => void;
 };
@@ -204,9 +206,7 @@ function PaletteRowView(props: PaletteListRow["item"]) {
         <View layout={{ flex: 1 }}>
           <View layout={{ flexDirection: "row", alignItems: "center" }}>
             <View layout={{ width: 40, paddingRight: 12, alignItems: "center" }}>
-              {item.botId ? (
-                <ForkBotIcon bot={item.bot ?? null} size={20} />
-              ) : item.project ? (
+              {item.project ? (
                 <ProjectFavicon
                   environmentId={item.project.environmentId}
                   faviconPath={item.project.faviconPath}
@@ -215,6 +215,8 @@ function PaletteRowView(props: PaletteListRow["item"]) {
                   size={20}
                   workspaceRoot={item.project.workspaceRoot}
                 />
+              ) : item.botId ? ( // fork: bots
+                <ForkBotIcon bot={item.bot ?? null} size={20} />
               ) : (
                 <Icon name={itemIcon(item)} size={20} color={theme.icon} />
               )}
@@ -370,8 +372,8 @@ function OpenCommandPaletteContent() {
 
   const search = useThreadSearch(
     searchEnvironmentIds,
-    query.startsWith(">") || query.startsWith("@") ? "" : query,
-    environmentLabels ? { environmentLabels } : {},
+    query.startsWith(">") ? "" : query,
+    query.startsWith("@") ? NO_SEARCH_SCOPE : environmentLabels ? { environmentLabels } : {}, // fork: bots
   );
 
   const draftEnvironmentId = activeRoute.name === "NewChat" ? (draft?.environmentId ?? null) : null;
@@ -410,8 +412,8 @@ function OpenCommandPaletteContent() {
     [search.matches],
   );
 
-  const botFiles = useForkBots(threads); // fork: bots
-  const items = useMemo((): CommandPaletteItem[] => {
+  const listed = useMemo((): CommandPaletteItem[] => {
+    // fork: bots, today
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
       {
@@ -420,14 +422,6 @@ function OpenCommandPaletteContent() {
         title: m(msg("New thread in…")),
         searchTerms: ["new task", "chat", "create", "project"],
         run: () => runCommand("newTask"),
-      },
-      // fork: today
-      {
-        key: "forkToday",
-        kind: "action",
-        title: m(msg("Open Today")),
-        searchTerms: ["daily", "briefing", "agenda"],
-        run: () => openAppLink({ kind: "today", view: "overview" }),
       },
       {
         key: "addProject",
@@ -643,20 +637,15 @@ function OpenCommandPaletteContent() {
       });
 
     const threadItems: CommandPaletteItem[] = filterSearchableThreads(threads).map((thread) => {
-      const identity = forkPaletteBotIdentity(thread, botFiles); // fork: bots
       const project = projectByKey.get(scopedKey(thread.environmentId, thread.projectId));
       const environment =
         labelByEnvironmentId.get(thread.environmentId) ?? String(thread.environmentId);
       return {
         key: scopedKey(thread.environmentId, thread.id),
         kind: "thread",
-        ...identity,
         title: thread.title || m(msg("Untitled thread")),
         // First-strong isolates keep right-to-left names from reordering across the dot.
-        detail: [
-          thread.botId ? (identity.botParentName ?? identity.bot?.group) : project?.title,
-          environment,
-        ]
+        detail: [project?.title, environment]
           .filter(Boolean)
           .map((label) => `\u2068${label}\u2069`)
           .join(" · "),
@@ -685,7 +674,6 @@ function OpenCommandPaletteContent() {
     );
     return [...actions, ...projectItems, ...threadItems];
   }, [
-    botFiles,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
@@ -700,6 +688,7 @@ function OpenCommandPaletteContent() {
     threads,
     triageEnvironmentId,
   ]);
+  const items = useForkPaletteItems(listed, threads, labelByEnvironmentId); // fork: bots, today
 
   const rankedMessageKeys = useMemo(() => {
     const subjectByKey = new Map(

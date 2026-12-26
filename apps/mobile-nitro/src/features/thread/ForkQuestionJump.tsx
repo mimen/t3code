@@ -12,12 +12,16 @@ import { Icon } from "../../ui/Icon.tsx";
 import { MenuOverlay } from "../../ui/MenuButton.tsx";
 import { useSafeArea } from "../../ui/safeArea.ts";
 import { useTheme } from "../../ui/theme.ts";
+import { forkDraftLoaders } from "./Composer.tsx";
 import { type ForkQuestions, questionJumpAtom as jumpAtom } from "./useForkQuestions.tsx";
 
 type Measured = { getFrameInWindow(): { readonly y: number; readonly height: number } };
 type Place = "above" | "below";
 const cards = new Map<string, Measured>();
-const composers = new Map<string, Measured>();
+/** By the composer's entry in the draft loaders, which goes when the composer does. */
+const composers = new WeakMap<object, Measured>();
+const NO_COMPOSER = {};
+const composerOf = (composerKey: string) => forkDraftLoaders.get(composerKey) ?? NO_COMPOSER;
 
 /** The card's native view while the list has one, by the item it shows. */
 export function reportQuestionCard(itemId: string, view: Measured | null) {
@@ -25,8 +29,8 @@ export function reportQuestionCard(itemId: string, view: Measured | null) {
   else cards.delete(itemId);
 }
 export function reportComposerView(composerKey: string, view: Measured | null) {
-  if (view) composers.set(composerKey, view);
-  else composers.delete(composerKey);
+  const composer = composerOf(composerKey);
+  if (view && composer !== NO_COMPOSER) composers.set(composer, view);
 }
 
 /** Says which open question is out of view. Call the result on every scroll. */
@@ -44,7 +48,7 @@ export function useForkQuestionPlaces(
   const last = useRef(new Map<string, Place | null>());
   const publish = () => {
     frame.current = null;
-    const bottom = composers.get(composerKey)?.getFrameInWindow().y;
+    const bottom = composers.get(composerOf(composerKey))?.getFrameInWindow().y;
     let next: string | null = null;
     for (const target of questions?.targets ?? []) {
       const card = cards.get(target.id)?.getFrameInWindow();

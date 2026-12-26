@@ -317,7 +317,7 @@ With the Comma messaging integration, agents can prepare drafts for review. Edit
 - Use `/q` for open questions and the droplet (`/squeeze`) to look for unfinished work. Codex receives `$q` and `$squeeze` automatically. Nitro offers **Squeeze thread** under **+**. These shortcuts require the corresponding skills to be installed separately. <!-- features: questions-button -->
 - Start a thread on a machine you choose and move it into a project later. <!-- features: scratch-machine thread-project-move -->
 - Thread rows can show a separate pin, display status as an icon and omit the project label when there's no project. <!-- features: pin-chip compact-status no-project-label -->
-- Seek through an audio attachment in chat. Playing another preview pauses the first and keeps its place. <!-- features: audio-seek single-audio -->
+- Seek through an audio attachment in chat. <!-- features: audio-seek -->
 - Set an ordered fallback list for thread titles and other generated text under **Settings → Threads → Text generation** (defaulting to Gemini Helium → Claude Opus 5.6 → GPT-6.2 Sol) so a rate-limited or unavailable provider automatically falls through to the next model. <!-- features: text-generation-fallbacks -->
 
 #### Sidebar header

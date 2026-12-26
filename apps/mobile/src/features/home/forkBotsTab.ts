@@ -30,7 +30,7 @@ export function useForkBotsTabProps<
 }
 
 /** Chats should never restore a bot selected in a separate Bots tab. */
-export function forkChatsSelectionCheck(
+function forkChatsSelectionCheck(
   check: WorkspaceSelectionCheck,
   split: boolean,
 ): WorkspaceSelectionCheck {
@@ -49,3 +49,11 @@ export function forkChatsSelectionCheck(
     },
   };
 }
+
+/** That check as an option to spread after upstream's own `check`. */
+export const forkChatsSelection = (
+  check: WorkspaceSelectionCheck,
+  split: boolean,
+): { readonly check?: WorkspaceSelectionCheck } => ({
+  check: forkChatsSelectionCheck(check, split),
+});

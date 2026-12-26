@@ -1,14 +1,10 @@
 import { CommandId, type RuntimeRequestId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ForkInboxAct } from "@t3tools/contracts/forkInbox";
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  type OrchestrationV2Command,
-} from "@t3tools/contracts/orchestrationV2";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
-import { request } from "../rpc/client.ts";
-import type { ThreadCommandInput } from "./commands.ts";
+// Upstream's own sender, because it also tells the thread list which connection carried the command.
+import { dispatchThreadCommand as dispatch, type ThreadCommandInput } from "./commands.ts";
 
 export { editForkOwners } from "@t3tools/contracts/forkCollab";
 
@@ -19,9 +15,6 @@ const allocateCommandId = Effect.fn("EnvironmentCommands.allocateForkCommandId")
   const random = yield* SecureRandom.SecureRandom;
   return CommandId.make(yield* random.uuidV4());
 });
-
-const dispatch = (command: OrchestrationV2Command) =>
-  request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
 
 // fork: bots
 interface SetThreadBotInput extends ThreadCommandInput {

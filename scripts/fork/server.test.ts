@@ -2,6 +2,7 @@
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
+import { FEATURES } from "./features.ts";
 import { startTestServer, until, type TestServer } from "./testServer.ts";
 
 // One real server for the whole file: starting it is most of the time these take.
@@ -14,6 +15,17 @@ describe("the fork's jobs run in a real server", () => {
     await server.cli(["project", "add", project]);
   }, 90_000);
   afterAll(() => server?.stop());
+
+  it("starts every job of the fork", async () => {
+    const [line] = await until("the fork's jobs", () => {
+      const said = server.logged("fork jobs running");
+      return said.length > 0 ? said : undefined;
+    });
+    const missing = FEATURES.flatMap((feature) => feature.jobs ?? []).filter(
+      (job) => !new RegExp(`\\b${job}\\b`).test(line!),
+    );
+    expect(missing).toEqual([]);
+  });
 
   it("migrates the saved name on startup before the first settings edit", () => {
     expect(server.settings().environmentName).toBe("Studio Mac");

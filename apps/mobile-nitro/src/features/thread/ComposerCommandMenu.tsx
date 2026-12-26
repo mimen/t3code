@@ -130,7 +130,14 @@ type CommandItem =
       readonly id: string;
       /** T3's own commands, which the composer runs rather than sends. */
       readonly type: "command";
-      readonly command: "side" | "btw" | "clear" | "fork" | "settle" | "usage" | "secret";
+      readonly command: "side" | "btw" | "clear" | "fork" | "usage" | "secret";
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
+      readonly type: "command";
+      readonly command: "settle"; // fork: settle-command
       readonly label: string;
       readonly description: string;
     }
@@ -309,7 +316,7 @@ function slashItems(input: {
   const skills = input.provider ? resolveProviderSkillsForCwd(input.provider, input.cwd) : [];
   const visibleSkills = getProviderSkillsForSlashMenu(skills, true);
   const local = (
-    command: "side" | "btw" | "clear" | "fork" | "settle" | "usage" | "secret",
+    command: "side" | "btw" | "clear" | "fork" | "usage" | "secret",
     description: string,
   ) => {
     if (command.includes(query)) {
@@ -335,8 +342,11 @@ function slashItems(input: {
   if (input.atPromptStart && input.local.offersFreshSession) {
     local("clear", resolve(msg("Start a fresh session")));
   }
-  if (input.atPromptStart && input.local.settleThread) {
-    local("settle", resolve(msg("Settle this thread")));
+  // fork: settle-command
+  if (input.atPromptStart && input.local.settleThread && "settle".includes(query)) {
+    const description = resolve(msg("Settle this thread"));
+    const command = "settle" as const;
+    items.push({ id: "cmd:settle", type: "command", command, label: "/settle", description });
   }
   if (input.atPromptStart && input.provider) {
     const commands = getProviderSlashCommandsForSlashMenu(

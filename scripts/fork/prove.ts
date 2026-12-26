@@ -28,6 +28,7 @@ import {
   isEvidence,
   runTests,
   withFiles,
+  withoutFeature,
   withoutEdits,
   withUses,
 } from "./checkout.ts";
@@ -96,17 +97,18 @@ function lostFeatures(only: ReadonlyArray<string>, byFile = false): boolean {
   }
 
   let missed = 0;
+  // Two features that lose the same lines would share one proof.
+  const lostBy = new Map<string, string>();
   for (const feature of features) {
-    if (feature.labels.length === 0) {
-      console.log(`OWN     ${feature.id}: only in the fork's own files, which no update touches`);
-      continue;
-    }
     const tests = feature.tests;
-    const edits = withUses(root, "HEAD", editsOf(feature, owners), [...owners.keys()]);
+    const { files: lost, losses } = withoutFeature(root, "HEAD", feature, owners);
+    const same = JSON.stringify([...lost].toSorted(([left], [right]) => (left < right ? -1 : 1)));
+    const twin = losses === 0 ? undefined : lostBy.get(same);
+    lostBy.set(same, feature.id);
     const run =
-      tests.length === 0 || edits.length === 0
+      tests.length === 0 || losses === 0 || twin !== undefined
         ? undefined
-        : withFiles(root, withoutEdits(root, "HEAD", edits), () => runTests(root, tests));
+        : withFiles(root, lost, () => runTests(root, tests));
     const broken = run?.failed.filter((name) => intact.passed.has(name)) ?? [];
     const said = (name: string) => `${name}\n      ${run?.reasons.get(name)?.slice(0, 300)}`;
     const evidence = broken.filter((name) => run !== undefined && isEvidence(name, intact, run));
@@ -115,15 +117,17 @@ function lostFeatures(only: ReadonlyArray<string>, byFile = false): boolean {
     const why =
       tests.length === 0
         ? "no test"
-        : edits.length === 0
-          ? "no edit"
-          : noticed
-            ? `${evidence.length} of ${broken.length} failures are assertions, ${run?.passed.size} passed`
-            : (run?.errors[0] ??
-              (broken.length > 0
-                ? "Tests broke without an assertion failing"
-                : `No previously passing test failed (${run?.passed.size} passed)`));
-    console.log(`${noticed ? "NOTICED" : "MISSED "} ${feature.id} (${edits.length} edits): ${why}`);
+        : losses === 0
+          ? "nothing to take out"
+          : twin !== undefined
+            ? `loses exactly what ${twin} loses`
+            : noticed
+              ? `${evidence.length} of ${broken.length} failures are assertions, ${run?.passed.size} passed`
+              : (run?.errors[0] ??
+                (broken.length > 0
+                  ? "Tests broke without an assertion failing"
+                  : `No previously passing test failed (${run?.passed.size} passed)`));
+    console.log(`${noticed ? "NOTICED" : "MISSED "} ${feature.id} (${losses} losses): ${why}`);
     for (const name of [...evidence, ...broken.filter((name) => !evidence.includes(name))])
       console.log(`    ${said(name)}`);
   }

@@ -26,7 +26,7 @@ GitHub shows [the fork's README](.github/README.md) in place of upstream's untou
 1. Put behavior in a fork-owned file beside the caller. Keep shared client logic in `packages/client-runtime`. Give new settings, channels and migrations their own fork namespace. Keep upstream translation catalogs unchanged.
 2. Add the smallest call or import upstream needs. Mark each separate edit with `// fork: <feature>` and add the path and reason below. Use a label from [features.ts](scripts/fork/features.ts).
 3. Register what the user can do and the test that would fail if it disappeared. Commit the change, then run `node scripts/fork/prove.ts lost-features <id>` in a clean worktree. It runs the tests, removes the hooks temporarily and runs the tests again. Check which assertion failed. A feature that needs no edit in an upstream file still gets its own entry, with `labels: []`. There is nothing to remove then, and its test runs before every release.
-4. When moving or retiring an edit, explain it on its own line in the commit message. For example, `Fork-Dropped: apps/server/src/server.ts moved the job registrations into forkServer.ts`. Prefer the reported edit ID over a whole path when other hooks share the file. After an upstream update the guard also lists upstream's changes that are not there as written. Read each one. Put it back if it is lost, or explain it with `Upstream-Dropped: <id> <why>`.
+4. When moving or retiring an edit, explain it on its own line in the commit message. For example, `Fork-Dropped: apps/server/src/server.ts moved the job registrations into forkServer.ts`. Prefer the reported edit ID over a whole path when other hooks share the file. After an upstream update the guard also lists upstream's changes that are not there as written. Read each one. Put it back if it is lost, or explain it with `Upstream-Dropped: <id> <why>`. It also names upstream's new code that calls something the fork has a rule about, such as "not for bots". Put the rule there too, or say why it doesn't belong with `Rule-Checked: <id> <why>`.
 
 For example, [server.ts](apps/server/src/server.ts) calls `ForkServer.reactors.pipe(Layer.provide(layerPullRequestService))`. Add the next job in [forkServer.ts](apps/server/src/forkServer.ts). Registering every job separately in the upstream startup chain would make each change to that chain another merge to review.
 
@@ -55,10 +55,10 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/mobile/src/features/settings/ProviderAccount.tsx` | inbox: reuse account sign-in for Inbox requests |
 | `apps/server/src/mcpApps/McpSignIn.test.ts` | bots: its settings layer goes after the replay harness, which exposes server settings |
 | `packages/contracts/package.json` | bots: exports `forkBots.ts` and `forkBotQuestions.ts`; fleet-search: exports `forkFleetSearch.ts`; comma-drafts: exports `forkCommaDrafts.ts`; inbox: shared async decision schemas, `forkInboxFacts.ts` and `forkInboxList.ts`; collab: exports `forkCollab.ts`; today: export the briefing schema; text-generation-fallbacks: exports `forkTextGeneration.ts` |
-| `apps/server/src/orchestration-v2/ProjectionStore.test.ts` | bots: `latestRunAgentSent` test, appended at the end; fleet-search: archived threads stay indexed |
+| `apps/server/src/orchestration-v2/ProjectionStore.test.ts` | fleet-search: archived threads stay indexed |
 | `apps/mobile-nitro/src/features/keyboard/CommandPalette.tsx` | bots: show bot identity and filter the palette to bots; today: open Today |
 | `apps/mobile-nitro/src/features/keyboard/commandPaletteItems.ts` | bots: match bots by name, team and parent |
-| `apps/mobile-nitro/src/features/thread/ComposerCommandMenu.tsx` | settle-command: offers `/settle` |
+| `apps/mobile-nitro/src/features/thread/ComposerCommandMenu.tsx` | bots: show bot icons on @ results; settle-command: offers `/settle` |
 | `apps/mobile-nitro/src/state/preferences.logic.ts` | bots: keep or dismiss bot suggestions on the device |
 | `apps/mobile/src/features/keyboard/CommandPalette.tsx` | bots: show bot identity and filter the palette to bots; today: open Today |
 | `apps/mobile/src/features/keyboard/commandPaletteItems.ts` | bots: match bots by name, team and parent |
@@ -162,6 +162,7 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/server/src/workflows/WorkflowAgentLinks.ts` | bots: a linked send that names no run fails the step; live-turn-guard: treat `thread_not_found`/`run_not_found` as stopped in `result()` via `forkWorkflowReliability.ts` |
 | `apps/server/src/mcp/toolkits/project/tools.ts` | one-shot: `settleWhenDone` on `t3_thread_launch`; thread-project-move: `t3_thread_move_project` tool |
 | `apps/server/src/mcp/toolkits/project/handlers.ts` | one-shot: `t3_thread_launch` attaches the record; thread-project-move: `t3_thread_move_project` handler; bots: a bot thread owns the thread it launches |
+| `apps/server/src/mcp/toolkits/project/handlers.test.ts` | one-shot: a launch settles its thread when done only when asked to |
 | `apps/server/src/mcp/toolkits/orchestrator/handlers.ts` | bots: a bot thread owns the threads `create_threads` starts; scheduled-task-model: forward `modelSelection` on `schedule_task` updates; scheduled-task-gate-script: forward `gateScript` on `schedule_task` |
 | `apps/web/src/components/chat/ComposerControlsBar.tsx` | one-shot: renders the draft toggle as the first resting block |
 | `apps/web/src/components/ChatView.browser.test.tsx` | live-turn-guard: a failed message with only an image offers Copy message too |
@@ -232,7 +233,8 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `packages/client-runtime/package.json` | bots: `./state/fork-bots` subpath export; inbox: export shared decision links and the list rules, `./state/fork-inbox-list`; bots: `./state/fork-bots-section` subpath export, the bots section logic web and mobile share; inbox: `./state/fork-inbox-{actions,atoms,phone,session,text}`, the Inbox logic web and both phone apps share; inbox: `./state/fork-inbox-{briefings,requests}`, what the Reports section and a report's requests do on every client; inbox: `./state/fork-calendar*` and `./state/fork-times`; today: export the shared briefing views |
 | `packages/client-runtime/src/state/models.ts` | bots: `botId`, `botReport`, and `latestRunAgentSent` on thread shells; bots: shells carry `botReply`; bots: shells carry `ownerBotThreadId`; bots: shells carry `botChatAt`; bots: shells carry `botLimit`; collab: `coOwnerBotThreadIds` on thread shells |
 | `packages/client-runtime/src/state/orchestrationV2Projection.ts` | bots: applies `thread.bot-set` |
-| `packages/client-runtime/src/operations/commands.ts` | bots: `setThreadBot` dispatches `thread.bot.set`, `snoozeThreadBotItem` dispatches `thread.bot.item.snooze`; inbox: select an asynchronous question without blocking chat, and dispatch `fork.inbox.act`; inbox: `startTurn` passes `forkInboxTalk`; inbox: `respondToThreadUserInput` passes `forkLand`; inbox: `respondToUserInput` passes `forkOffer`; collab: `editThreadOwner` |
+| `packages/client-runtime/src/operations/commands.ts` | bots: give `forkCommands.ts` upstream's own sender; inbox: `startTurn` passes `forkInboxTalk` and `forkBotResolutions`, `respondToThreadUserInput` passes `forkLand`, `forkOffer` and `forkRevision` |
+| `packages/client-runtime/src/state/threadCommands.test.ts` | bots: a bot or owner change is dropped when the history was rewound |
 | `packages/client-runtime/src/state/threadCommands.ts` | bots: `setBot` command and optimistic update, `snoozeBotItem` command; inbox: `actOnInbox` command; collab: `editOwner` command and optimistic update |
 | `packages/client-runtime/src/state/threadShellUpdates.ts` | bots: optimistic settle and un-settle of a bot chat follow the server rule |
 | `apps/web/src/components/sidebar/SidebarThreadGroup.tsx` | bots: a bot section's groups stay pinnable, since upstream's `threadGroupPinnable` only takes its own sections, and so do its Needs you groups; pin-chip: a pinned group's heading carries the pin |
@@ -251,7 +253,7 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `packages/client-runtime/src/state/threadGroups.ts` | owner-item: mobile group rows show the owning bots after the title |
 | `apps/web/src/components/settings/SidebarRowLayoutRow.tsx` | bots: the editor edits the layout a `ForkRowLayoutTargetContext` names, with its labels, icons, and preview; editor exported |
 | `apps/web/src/components/chat/MessagesTimeline.browser.test.tsx` | audio-seek: check the scrubber as recording duration becomes known |
-| `apps/web/src/components/files/AudioPreview.tsx` | audio-seek: the inline audio chip renders the fork scrubber between its name and its time; single-audio: starting either player pauses the preview that was playing |
+| `apps/web/src/components/files/AudioPreview.tsx` | audio-seek: the inline audio chip renders the fork scrubber between its name and its time |
 | `apps/web/src/components/chat/MessagesTimeline.tsx` | bots: an unseen reply on a bot thread opens in view; inbox: jump to answers and linked work across history pages, mark the passage of an open question, and go to one out of view |
 | `apps/mobile/eas.json` | mobile-channel: the `fork` build and submit profiles |
 | `apps/mobile/app.config.ts` | mobile-channel: an `APP_VARIANT=fork` with its own name, bundle id, Apple team and Expo project (identity in `app.config.fork.ts`); issue #4 |
@@ -326,7 +328,6 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/mobile-nitro/src/navigation/detailScreens.tsx` | inbox: registers the Inbox's four screens; today: register the briefing screen |
 | `apps/mobile-nitro/src/navigation/rootNavigation.ts` | inbox: where an Inbox link and an undone answer open; today: route links to Today |
 | `apps/mobile-nitro/src/state/threadList.ts` | inbox: exports every machine's connection, which the Inbox list reads |
-| `apps/mobile-nitro/src/ui/Icon.tsx` | inbox: the glyphs in `icons/forkInboxSymbols.ts` |
 | `apps/mobile/src/App.tsx` | inbox: `installForkInboxDelivery` sends saved answers |
 | `apps/mobile/src/Stack.tsx` | inbox: the Inbox's five routes; `bots/questions` opens it; today: bots/today opens the briefing |
 | `apps/mobile/src/components/ui/FilePreviewModal.android.tsx` | inbox: a Choose button when the pictures are a question's options |
@@ -411,24 +412,14 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/mobile-nitro/ios/ReactNitroWidgets/WidgetModels.swift` | branding: show the fork name and mark in the activity widget |
 | `apps/mobile-nitro/ios/T3Intents/T3IntentDispatch.swift` | branding: name the app when opening a shortcut |
 | `apps/mobile-nitro/ios/T3Intents/T3Intents.swift` | branding: label App Shortcuts with the new name |
-| `apps/mobile-nitro/src/features/connection/WelcomeIntro.tsx` | branding: show the sprout and wordmark at first launch |
 | `apps/mobile-nitro/src/features/settings/AboutScreens.tsx` | branding: link to the fork and credit upstream in About |
-| `apps/mobile-nitro/src/widgets/subscriptionUsageSnapshot.ts` | branding: show the fork name and mark in the usage widget |
 | `apps/mobile/metro.config.js` | branding: apply fork copy and translation keys during mobile builds |
 | `apps/mobile/modules/t3-agent-notifications/android/src/main/res/drawable/agent_activity_mark.xml` | branding: draw the sprout on the Android activity widget |
 | `apps/mobile/modules/t3-composer-editor/android/src/main/java/expo/modules/t3composereditor/T3ComposerEditorModule.kt` | branding: use the fork name in native Android controls and prompts |
 | `apps/mobile/modules/t3-native-controls/android/src/main/java/expo/modules/t3nativecontrols/T3NativeControlsModule.kt` | branding: use the fork name in native Android controls and prompts |
 | `apps/mobile/plugins/withWidgetLogoAsset.cjs` | branding: supply the Pixel sprout to the widget extension |
 | `apps/mobile/src/components/CompactBrandTitle.tsx` | branding: use the fork wordmark in compact headers |
-| `apps/mobile/src/components/T3Wordmark.tsx` | branding: render the fork wordmark at the existing component boundary |
-| `apps/mobile/src/components/brandAssets.ts` | branding: route mobile art to the Pixel assets |
-| `apps/mobile/src/components/ui/WelcomeIntro.tsx` | branding: show the sprout and wordmark at first launch |
 | `apps/mobile/src/features/settings/SettingsAboutRouteScreen.tsx` | branding: link to the fork and credit upstream in About |
-| `apps/mobile/src/widgets/AgentActivity.tsx` | branding: show the fork name and mark in the activity widget |
-| `apps/mobile/src/widgets/AgentActivityWidget.tsx` | branding: show the fork name and mark in the activity widget |
-| `apps/mobile/src/widgets/SubscriptionUsage.android.tsx` | branding: show the fork name and mark in the usage widget |
-| `apps/mobile/src/widgets/SubscriptionUsage.tsx` | branding: show the fork name and mark in the usage widget |
-| `apps/mobile/src/widgets/subscriptionUsageSnapshot.ts` | branding: show the fork name and mark in the usage widget |
 | `apps/server/src/provider/codexAuthCallback.raw.html` | branding: identify the app on the Codex sign-in page |
 | `apps/server/src/speech/signIn.raw.html` | branding: identify the app on speech sign-in |
 | `apps/server/src/startup.raw.html` | branding: identify the app during startup |
@@ -474,6 +465,7 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/server/src/requestUrl.ts` | live-turn-guard: parse comma-separated and mixed-case `x-forwarded-proto` headers |
 | `apps/mobile-nitro/src/state/threadOutbox.ts` | live-turn-guard: mint a fresh `commandId` on chat retry and set `resendAfterSocketLoss: false` on outbox sends |
 | `apps/mobile/src/state/threadOutboxDelivery.ts` | live-turn-guard: set `resendAfterSocketLoss: false` on outbox new-thread sends |
+| `apps/mobile/src/state/threadOutboxDelivery.permissions.test.ts` | live-turn-guard: an outbox new-thread send must carry `resendAfterSocketLoss: false` |
 | `apps/server/src/workspace/WorkspaceFileSystem.ts` | live-turn-guard: reject writes to server-internal state and secrets paths via `isServerInternalPath` |
 | `apps/server/src/workspace/TaskFolders.ts` | live-turn-guard: compare canonicalized paths in `removeWorktree` so symlinked worktree aliases clean up task folders; lease sibling repositories in `locked` via `forkTaskFolderWorkspaceLease.ts` |
 | `apps/server/src/storageCleanup.ts` | live-turn-guard: clean parent root-scope checkpoint refs inside Git submodules before erasing scope rows via `forkSubmoduleCheckpointCleanup.ts`; lease all sibling repositories in `removeTaskFolder` and `keepAndFree` via `forkTaskFolderWorkspaceLease.ts` and record `taskFolder.root` when kept |
@@ -500,6 +492,7 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/server/src/workflows/WorkflowEngine.ts` | live-turn-guard: honor `pruneTriggers` to preserve trigger watermarks across partial loads and return idempotent `202` for pruned skipped webhooks via `forkWorkflowReliability.ts` |
 | `apps/server/src/workflows/WorkflowRuntime.ts` | live-turn-guard: disable `pruneTriggers` when workflow files are broken, held, or transiently unreadable |
 | `packages/client-runtime/src/state/environmentThreads.ts` | live-turn-guard: force a full snapshot on warm reopens and reconnects with active subagents via `forkLiveSubagentReload.ts` |
+| `packages/client-runtime/src/state/threads-sync.test.ts` | live-turn-guard: a dropped connection reloads a thread whose subagent was running |
 | `packages/client-runtime/src/state/projectGrouping.ts` | no-project-label: a thread without a project gets no project name on any client |
 | `apps/web/src/lib/attachmentUploadQueue.ts` | live-turn-guard: re-upload or re-verify failed same-environment ready uploads on retry via `forkAttachmentUploadRetry.ts` |
 | `apps/web/src/previewStateStore.ts` | live-turn-guard: back `previewStateAtom` with a non-`keepAlive` sparse family and evict idle/cleared threads via `forkPreviewStateCleanup.ts` |

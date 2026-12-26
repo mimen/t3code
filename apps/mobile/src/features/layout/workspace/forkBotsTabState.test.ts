@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { initialWorkspaceTabsState, workspaceTabsReducer } from "./workspace-tabs-state";
+import {
+  initialWorkspaceTabsState,
+  workspaceTabOf,
+  workspaceTabsReducer,
+} from "./workspace-tabs-state";
 import { forkBotsTabThreads } from "./forkBotsTabState";
 
 describe("fork bots tab", () => {
@@ -24,5 +28,17 @@ describe("fork bots tab", () => {
     );
     expect(state.tabs.threads.query).toBe("cfo");
     expect(state.tabs.bots).toBe(state.tabs.threads);
+  });
+
+  it("keeps a question on the Inbox tab, with the place it was scrolled to", () => {
+    expect(workspaceTabOf("ForkInboxItem")).toBe("inbox");
+    let state = initialWorkspaceTabsState("inbox");
+    state = workspaceTabsReducer(state, { type: "scroll", tab: "inbox", offset: 320 });
+    state = workspaceTabsReducer(state, { type: "select", tab: "threads" });
+    state = workspaceTabsReducer(state, { type: "select", tab: "inbox" });
+    expect(state).toMatchObject({
+      selectedTab: "inbox",
+      tabs: { inbox: { scrollOffset: 320 }, threads: { scrollOffset: 0 } },
+    });
   });
 });

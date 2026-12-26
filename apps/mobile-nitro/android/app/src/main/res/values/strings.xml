@@ -1,4 +1,3 @@
-<!-- fork: branding -->
 <resources>
   <string name="app_name">SproutCode</string>
   <string name="widget_subscription_usage_label">Subscription Usage</string>

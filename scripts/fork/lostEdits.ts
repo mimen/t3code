@@ -8,6 +8,7 @@ import * as Schema from "effect/Schema";
 
 import { git } from "./edits.ts";
 import { guard } from "./guard.ts";
+import { thrownAway } from "./update.ts";
 
 const Cases = Schema.fromJsonString(
   Schema.Array(
@@ -82,7 +83,11 @@ export const proveLostEdits = Effect.fn("proveLostEdits")(function* (
     run("update-ref", "HEAD", merge);
     const { lost } = guard(repo, { before: head, upstream });
     if (!lost) throw new Error("Guard skipped the update");
-    return lost;
+    const { missing } = thrownAway(repo, { before: head, after: "HEAD", upstream });
+    return [
+      ...lost.map(({ edit }) => edit.path),
+      ...missing.map(({ path }) => path.split(":")[0]!),
+    ];
   };
   const original = yield* attempt(() => run("rev-parse", head + "^{tree}"));
   if ((yield* attempt(() => check(original))).length)
@@ -109,7 +114,7 @@ export const proveLostEdits = Effect.fn("proveLostEdits")(function* (
     trees.add(tree);
     const lost = yield* attempt(() => check(tree));
     const control = index >= losses.length;
-    const passed = control ? !lost.length : lost.some(({ edit }) => edit.path === file);
+    const passed = control ? !lost.length : lost.includes(file);
     if (!passed) errors++;
     yield* Console.log(
       `${index + 1} ${control ? (passed ? "ALLOWED" : "REFUSED") : passed ? "CAUGHT" : "MISSED"} ${file}`,
