@@ -424,6 +424,15 @@ describe("an update that threw away something of upstream's", () => {
     expect(found).toMatchObject({ path: "apps/a.ts:2", lines: [old.trimEnd()] });
   });
 
+  it("knows the fork's own line again in a file upstream moved it to", () => {
+    using repo = new Repo();
+    const own = (text: string) => text.replace("threadId.trim()", "botTitle(threadId)");
+    const code = UPSTREAM["apps/a.ts"]!;
+    const { forkHead } = repo.setUp({ "apps/a.ts": own(code) }, { "apps/moved.ts": code });
+    repo.update({ "apps/moved.ts": own(code).replace("  return title;\n", "") });
+    expect(missing(repo, forkHead).map(({ lines }) => lines)).toEqual([["  return title;"]]);
+  });
+
   it("shows a repair afterwards", () => {
     using repo = new Repo();
     using origin = new Repo();

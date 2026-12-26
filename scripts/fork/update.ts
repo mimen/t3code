@@ -43,8 +43,9 @@ export function explained(
 const isTest = (path: string) => /\.(test|story)\.[jt]sx?$|\/testkit\//.test(path);
 
 /**
- * Code upstream has had since before the update, and the fork had too, that is gone after it. No edit
- * and no change of the update stands there, so nothing else would point at it.
+ * Upstream's code that is gone after the update though the fork never took it out: lines older than
+ * the update, and lines of files that are new with it. No edit and no change stands there, so nothing
+ * else would point at it.
  */
 function goneFromUpstream(
   cwd: string,
@@ -58,8 +59,12 @@ function goneFromUpstream(
   const { before, after, from, to } = options;
   const key = (path: string, line: string) => `${path}\0${line.trim()}`;
   const known = new Set<string>();
-  for (const { path, removed } of forkEdits(cwd, from, before))
+  const had = new Set(rows(git(cwd, "ls-tree", "-r", "--name-only", from)));
+  const ownRemovals = forkEdits(cwd, from, before);
+  for (const { path, removed } of ownRemovals)
     for (const line of removed) known.add(key(path, line));
+  // Upstream moves code into a new file, and what the fork replaced in it moves along.
+  const taken = new Set(ownRemovals.flatMap(({ removed }) => removed.map((line) => line.trim())));
   for (const { path, added } of forkEdits(cwd, from, to))
     for (const line of added) known.add(key(path, line));
   return forkEdits(cwd, to, after)
@@ -68,9 +73,12 @@ function goneFromUpstream(
       const held = wordsOf(added);
       const lines = removed.filter(
         (text) =>
-          isSignificant(text) && !known.has(key(path, text)) && !wordsOf([text]).isSubsetOf(held),
+          isSignificant(text) &&
+          !known.has(key(path, text)) &&
+          !(taken.has(text.trim()) && !had.has(path)) &&
+          !wordsOf([text]).isSubsetOf(held),
       );
-      const problem = "upstream has had this since before the update, and it is gone";
+      const problem = "upstream's code is gone here, and the fork never took it out";
       return lines.length === 0 ? [] : [{ id, path: `${path}:${line}`, problem, lines }];
     });
 }

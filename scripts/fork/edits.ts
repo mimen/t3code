@@ -231,16 +231,17 @@ function version(path: string, source: string | undefined): Version {
   };
 }
 
-interface Versions {
+interface Sides<A> {
   /** Upstream's file the fork's edit was written against, and the newer one it has to survive. */
-  readonly oldUpstream: Version;
-  readonly newUpstream: Version;
-  readonly before: Version;
-  readonly after: Version;
+  readonly oldUpstream: A;
+  readonly newUpstream: A;
+  readonly before: A;
+  readonly after: A;
 }
+type Versions = Sides<Version>;
 
 /** How many there should be now: the fork's own, on top of however many upstream has today. */
-const expected = (count: (version: Version) => number, at: Versions) =>
+const expected = <A>(count: (version: A) => number, at: Sides<A>) =>
   count(at.before) - count(at.oldUpstream) + count(at.newUpstream);
 
 const survives = (count: (version: Version) => number, at: Versions) =>
@@ -426,6 +427,18 @@ function outOfPlace(
   return { reason: "changed", lost: (missing.length > 0 ? missing : own).map((line) => line.text) };
 }
 
+/** Remembers one answer. Edits come file by file, and everything about every file doesn't fit in memory. */
+function lastOnly<K, A>(make: (key: K) => A): (key: K) => A {
+  let last: { readonly key: K; readonly made: A } | undefined;
+  return (key) => {
+    if (last?.key !== key) last = { key, made: make(key) };
+    return last.made;
+  };
+}
+
+/** How many files are read in one go. */
+const BATCH = 300;
+
 export interface Merge {
   /** The fork before the merge, and the result. */
   readonly before: string;
@@ -465,41 +478,47 @@ export function lostEdits(
   }
   const nowAt = (path: string) => renamed.get(path) ?? path;
 
-  const oldUpstream = readFiles(cwd, merge.oldUpstream, paths);
-  const before = readFiles(cwd, merge.before, paths);
-  const newUpstream = readFiles(cwd, merge.newUpstream, [...paths].map(nowAt));
-  const after = readFiles(cwd, merge.after, [...paths].map(nowAt));
-
-  const cache = new Map<string, Versions>();
-  const versions = (path: string): Versions => {
-    const known = cache.get(path);
-    if (known !== undefined) return known;
-    const made: Versions = {
-      oldUpstream: version(path, oldUpstream.get(path)),
-      before: version(path, before.get(path)),
-      newUpstream: version(nowAt(path), newUpstream.get(nowAt(path))),
-      after: version(nowAt(path), after.get(nowAt(path))),
+  const batchOf = new Map([...paths].map((path, index) => [path, Math.floor(index / BATCH)]));
+  const batch = lastOnly((index: number): Sides<ReadonlyMap<string, string>> => {
+    const some = [...paths].slice(index * BATCH, (index + 1) * BATCH);
+    return {
+      oldUpstream: readFiles(cwd, merge.oldUpstream, some),
+      before: readFiles(cwd, merge.before, some),
+      newUpstream: readFiles(cwd, merge.newUpstream, some.map(nowAt)),
+      after: readFiles(cwd, merge.after, some.map(nowAt)),
     };
-    cache.set(path, made);
-    return made;
+  });
+  const textOf = (path: string): Sides<string | undefined> => {
+    const { oldUpstream, before, newUpstream, after } = batch(batchOf.get(path)!);
+    return {
+      oldUpstream: oldUpstream.get(path),
+      before: before.get(path),
+      newUpstream: newUpstream.get(nowAt(path)),
+      after: after.get(nowAt(path)),
+    };
   };
+  const versions = lastOnly((path: string): Versions => {
+    const text = textOf(path);
+    return {
+      oldUpstream: version(path, text.oldUpstream),
+      before: version(path, text.before),
+      newUpstream: version(nowAt(path), text.newUpstream),
+      after: version(nowAt(path), text.after),
+    };
+  });
 
   const byPath = Map.groupBy(edits, (edit) => edit.path);
-  const layouts = new Map<string, Parameters<typeof outOfPlace>[2] | undefined>();
-  const layoutsOf = (path: string) => {
-    if (!layouts.has(path)) {
-      const sources = [before.get(path), newUpstream.get(nowAt(path)), after.get(nowAt(path))];
-      const [was, theirs, now] = sources.map((text) => text && layoutOf(text));
-      layouts.set(
-        path,
-        // An untouched file has every edit where it was.
-        was && theirs && now && sources[0] !== sources[2]
-          ? { before: was, newUpstream: theirs, after: now }
-          : undefined,
-      );
-    }
-    return layouts.get(path);
-  };
+  const layoutsOf = lastOnly((path: string): Parameters<typeof outOfPlace>[2] | undefined => {
+    const text = textOf(path);
+    // An untouched file has every edit where it was.
+    if (!text.before || !text.newUpstream || !text.after || text.before === text.after)
+      return undefined;
+    return {
+      before: layoutOf(text.before),
+      newUpstream: layoutOf(text.newUpstream),
+      after: layoutOf(text.after),
+    };
+  });
 
   const suspects: Array<LostEdit> = [];
   for (const edit of edits) {
@@ -509,7 +528,7 @@ export function lostEdits(
       suspects.push({
         edit,
         lost: gone.map((line) => line.text),
-        reason: after.has(nowAt(edit.path)) ? "gone" : "file-gone",
+        reason: textOf(edit.path).after === undefined ? "file-gone" : "gone",
       });
       continue;
     }
@@ -546,12 +565,14 @@ export function lostEdits(
     ),
   ).filter((path) => changed.has(path) && isScript(path) && !isTest(path));
   const sources = readFiles(cwd, merge.after, destinations);
-  const elsewhere = new Map<string, Versions>();
-  const at = (path: string): Versions => {
+  /** Many edits ask about the same few files, so what they compare is kept, and only that. */
+  const elsewhere = new Map<string, Sides<string>>();
+  const shapesOf = (path: string): Sides<string> => {
     const known = elsewhere.get(path);
     if (known !== undefined) return known;
-    const read = (ref: string) => version(path, readFiles(cwd, ref, [path]).get(path));
-    const made: Versions = {
+    const read = (ref: string) =>
+      version(path, readFiles(cwd, ref, [path]).get(path)).script?.shape ?? "";
+    const made: Sides<string> = {
       oldUpstream: read(merge.oldUpstream),
       before: read(merge.before),
       newUpstream: read(merge.newUpstream),
@@ -577,8 +598,8 @@ export function lostEdits(
             !words.every((word) => sources.get(path)?.includes(word))
           )
             return false;
-          const there = at(path);
-          const count = (v: Version) => (v.script ? occurrences(v.script.shape, shape) : 0);
+          const there = shapesOf(path);
+          const count = (code: string) => occurrences(code, shape);
           return count(there.after) > Math.max(count(there.before), expected(count, there));
         });
       });
