@@ -613,3 +613,22 @@ it("reports snooze/takeBack failures, keeps hand_off error visible, and wakes ph
   expect(registry.get(phone.countAtom)).toBe(1);
   uninstall();
 });
+
+it("notifies that a replied item is with the agent and moves it out of open", async () => {
+  const { actions, notify, state } = app(false);
+  const item = {
+    type: "user_input_request",
+    requestId: RuntimeRequestId.make("q"),
+    questions: [{ id: "q", forkRevision: 1, header: "Ops", question: "Restart?", options: [] }],
+  } as never;
+  actions.say(entry, item, "Let Mateo handle this.", {
+    text: "Let Mateo handle this.",
+    attachments: [],
+  });
+  expect(notify).toHaveBeenCalledWith({
+    type: "success",
+    title: "With the agent",
+    description: entry.title,
+  });
+  expect(state().outgoing).toMatchObject([{ text: "Let Mateo handle this.", phase: "sending" }]);
+});

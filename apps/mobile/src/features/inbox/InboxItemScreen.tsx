@@ -799,9 +799,10 @@ function OtherItem(
           key={asks.question}
           question={asks}
           disabled={!canOperate}
-          onAnswer={(words) =>
-            inboxActions.say(entry, draft, words, { text: words, attachments: [] })
-          }
+          onAnswer={(words) => {
+            inboxActions.say(entry, draft, words, { text: words, attachments: [] });
+            props.onClosed();
+          }}
         />
       ) : draft ? (
         <CommaDraftCard

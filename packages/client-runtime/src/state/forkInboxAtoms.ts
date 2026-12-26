@@ -241,16 +241,14 @@ export const forkInboxUpdateId = (update: ForkInboxUpdateEntry) =>
   forkInboxVersionId({ ...update, key: update.id });
 
 /** What this client's own unsent words say about where items belong. */
-export const forkInboxHeld = (
-  { outgoing }: Pick<ForkInboxSessionState, "outgoing">,
-  staying: string | null = null,
-): ForkInboxHeld => ({
+export const forkInboxHeld = ({
+  outgoing,
+}: Pick<ForkInboxSessionState, "outgoing">): ForkInboxHeld => ({
   sending: new Set(
     outgoing.flatMap(({ about, phase }) =>
       phase === "sending" || phase === "held" ? [about] : [],
     ),
   ),
-  staying,
 });
 /** An update marked "less like this". It keeps its place, greyed, until the user moves on. */
 export interface ForkInboxLess {

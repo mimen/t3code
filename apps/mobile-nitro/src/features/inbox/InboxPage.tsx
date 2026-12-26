@@ -235,7 +235,9 @@ export function InboxMessageReply(props: {
       onStop={talk?.onStop}
       onSend={() =>
         void (talk
-          ? talk.say(draftKey, readComposerDraft(draftKey).text)
+          ? talk.say(draftKey, readComposerDraft(draftKey).text).then((sent) => {
+              if (sent) props.onSent?.();
+            })
           : inboxReplyFiles(draftKey, environmentId).then((attachments) => {
               if (attachments === null) return;
               const { text } = readComposerDraft(draftKey);

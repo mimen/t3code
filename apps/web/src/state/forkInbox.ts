@@ -20,7 +20,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect } from "react";
 
-import { inboxSession, inboxStayingAtom } from "../components/inbox/inboxSession";
+import { inboxSession } from "../components/inbox/inboxSession";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { forkBotsEnvironment, useForkBotsByKey } from "./forkBots";
@@ -44,10 +44,9 @@ const noPastReportsAtom = Atom.make({
 export function useForkInbox() {
   const data = useAtomValue(atoms.inboxAtom);
   const session = useAtomValue(inboxSession.stateAtom);
-  const staying = useAtomValue(inboxStayingAtom);
   // The minute tick is a UTC time with its `Z` cut off.
   const nowMs = Date.parse(`${useNowMinute()}Z`);
-  return viewForkInbox(data, session.closed, nowMs, forkInboxHeld(session, staying));
+  return viewForkInbox(data, session.closed, nowMs, forkInboxHeld(session));
 }
 
 export function useForkInboxItem(entry: ForkInboxEntry | ForkInboxHistoryEntry | null) {

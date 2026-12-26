@@ -337,8 +337,6 @@ export interface InboxItemProps {
   onBack: (() => void) | undefined;
   /** The entry left the list by the user's hand. */
   onClosed: (entry: ForkInboxEntry) => void;
-  /** The user wrote to the bot about it, and it stays on screen. */
-  onSaid?: ((entry: ForkInboxEntry) => void) | undefined;
   notice?: ReactNode;
   report?: ReactNode;
 }
@@ -503,7 +501,6 @@ function QuestionItem(
     detail,
     actions,
     onClosed: props.onClosed,
-    onSaid: props.onSaid,
   });
   const { single, facts, request, cwd, drafts, files, typed, typedFiles, outcome } = question;
   const { answerable, answers, ready, select, type, send, finish, draftKey } = question;
@@ -994,7 +991,7 @@ function OtherItem(
           bot={bot}
           about={about}
           onStop={stopOf(props, detail)}
-          onSent={() => (about ? props.onSaid?.(entry) : props.onClosed(entry))}
+          onSent={() => props.onClosed(entry)}
           {...(draft
             ? { write: (reply: string) => forkBotDraftClarificationMessage(draft, reply) }
             : {})}
@@ -1020,7 +1017,7 @@ function OtherItem(
           disabled={!canOperate}
           onAnswer={(words) => {
             actions.say(entry, draft, words, { text: words, attachments: [] });
-            props.onSaid?.(entry);
+            props.onClosed(entry);
           }}
         />
       ) : draft ? (

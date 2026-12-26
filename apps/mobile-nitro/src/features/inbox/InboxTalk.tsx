@@ -88,13 +88,14 @@ export function useInboxTalk(input: {
     working: exchange.workingSince !== null,
     before: item && forkInboxBefore(item),
     onStop: run ? () => void inboxActions.stop(entry, run) : undefined,
-    /** Sends what the box holds and empties it. The item stays open, and on screen. */
-    say: async (key: string, text: string) => {
+    /** Sends what the box holds and empties it, handing the item to its bot. */
+    say: async (key: string, text: string): Promise<boolean> => {
       const attachments = await inboxReplyFiles(key, entry.environmentId);
-      if (!item || attachments === null) return;
+      if (!item || attachments === null) return false;
       inboxActions.say(entry, item, text, { text, attachments });
       clearDraftAttachments(key, entry.environmentId);
       clearComposerDraft(key);
+      return true;
     },
     block:
       exchange.latest.length > 0 ? (

@@ -89,7 +89,7 @@ it("shows the last exchange, folds the rest, and says which picture became which
   expect(forkInboxBefore(answered)).toBeNull();
 });
 
-it("shows words on their way once, and takes the item out of the list unless it is on screen", () => {
+it("shows words on their way once, moves the item to bots immediately, and returns it when the bot replies", () => {
   const entry: ForkInboxEntry = {
     environmentId: EnvironmentId.make("mini"),
     threadId: ThreadId.make("bot"),
@@ -110,18 +110,14 @@ it("shows words on their way once, and takes the item out of the list unless it 
   expect(sent.workingSince).toBe(at);
   expect(forkInboxExchange(cover, outgoing("lose the small print")).latest).toHaveLength(2);
 
-  const lists = (staying: string | null) => {
-    const { open, bots } = splitForkInbox([entry], Date.parse(at), {
-      sending: new Set([about]),
-      staying,
-    });
-    return [open.length, bots.length];
-  };
-  expect(lists(about)).toEqual([1, 0]);
-  expect(lists(null)).toEqual([0, 1]);
+  const sending = splitForkInbox([entry], Date.parse(at), { sending: new Set([about]) });
+  expect([sending.open.length, sending.bots.length]).toEqual([0, 1]);
   const replaced = { ...entry, key: "comma-draft:two", talk: { id: requestId, waitingSince: at } };
   expect(forkInboxTalkId(replaced)).toBe(about);
   expect(splitForkInbox([replaced], Date.parse(at)).bots).toHaveLength(1);
+  const returned = { ...entry, talk: { id: requestId, news: "replied" } };
+  const back = splitForkInbox([returned], Date.parse(at));
+  expect([back.open.length, back.bots.length]).toEqual([1, 0]);
 });
 
 it("follows a draft through its rewrite to the settled card, which keeps its place in the list", () => {

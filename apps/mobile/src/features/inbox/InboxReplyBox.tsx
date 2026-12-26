@@ -160,7 +160,11 @@ export function InboxMessageReply(props: {
             gt`Attachments are not ready`,
             gt`Wait for uploads to finish, or retry failed uploads.`,
           );
-        if (talk) return talk.say(draftKey, draft.text, attachments);
+        if (talk) {
+          talk.say(draftKey, draft.text, attachments);
+          props.onSent?.();
+          return;
+        }
         const text = props.write
           ? props.write(draft.text)
           : forkInboxReply(entry.title, draft.text);

@@ -1,4 +1,4 @@
-import { useAtomSet, useAtomValue } from "@effect/atom-react";
+import { useAtomValue } from "@effect/atom-react";
 import {
   type ForkInboxLess,
   forkInboxUpdateId,
@@ -51,7 +51,6 @@ import {
   useForkPastReports,
   useInboxBots,
 } from "../../state/forkInbox";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDayAwareTimestamp } from "../../timestampFormat";
 import { InboxFilePane, useInboxFilePanel } from "./InboxFilePane";
@@ -66,7 +65,7 @@ import { ClosedDraft, ClosedItem, InboxItem, InboxReportLink, SettledDraft } fro
 import { InboxHistoryList } from "./InboxHistoryList";
 import { filterInbox, InboxList } from "./InboxList";
 import { InboxPastReports, InboxReport, InboxReports } from "./InboxReports";
-import { inboxSession, inboxStayingAtom } from "./inboxSession";
+import { inboxSession } from "./inboxSession";
 import { InboxUpdates } from "./InboxUpdates";
 import { useInboxActions } from "./useInboxActions";
 import { useInboxEntryMenu } from "./useInboxEntryMenu";
@@ -110,7 +109,6 @@ export function useInboxUndoKeys() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pagehide", flush);
       flush();
-      appAtomRegistry.set(inboxStayingAtom, null);
     };
   }, []);
 }
@@ -166,7 +164,6 @@ function RetryMachine({ environmentId }: { environmentId: EnvironmentId }) {
 export function InboxPage({ initial }: { initial?: string | undefined }) {
   const gt = useGT();
   const inbox = useForkInbox();
-  const setStaying = useAtomSet(inboxStayingAtom);
   const bots = useInboxBots();
   const actions = useInboxActions();
   const timestampFormat = useClientSettings((settings) => settings.timestampFormat);
@@ -192,12 +189,9 @@ export function InboxPage({ initial }: { initial?: string | undefined }) {
   const count = inbox.open.length;
   const show = (entry: ForkInboxEntry | undefined, from?: ForkInboxBriefingEntry) => {
     setSelection(entry ? { type: "entry", entry, from } : null);
-    // An item its bot still has leaves the list once the user moves on.
-    setStaying((item) => (item && entry && forkInboxTalkId(entry) === item ? item : null));
   };
 
   const showReport = (briefing: ForkInboxBriefingEntry) => {
-    setStaying(null);
     setSelection({ type: "report", briefing });
   };
 
@@ -426,7 +420,6 @@ export function InboxPage({ initial }: { initial?: string | undefined }) {
         actions={actions}
         onBack={onBack}
         onClosed={afterClosing}
-        onSaid={(item) => setStaying(forkInboxTalkId(item))}
         report={reportLink(detail.data, entry)}
         notice={
           followed?.replaced && (
@@ -620,7 +613,6 @@ export function InboxPage({ initial }: { initial?: string | undefined }) {
                     updates={inbox.updates}
                     updatesOpen={selection?.type === "updates"}
                     onUpdates={(update: ForkInboxUpdateEntry | null) => {
-                      setStaying(null);
                       setSelection({
                         type: "updates",
                         only: update && forkInboxUpdateId(update),

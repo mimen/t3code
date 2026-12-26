@@ -91,7 +91,8 @@ export function useInboxQuestion(input: {
     inboxActions.say(entry, item, words, { text: words, attachments });
     // The bot has the words now, so the box is empty for the next ones.
     clearComposerDraft(draftKey);
-    input.onSaid?.();
+    if (input.onSaid) input.onSaid();
+    else onClosed();
   };
   return {
     ...answer,

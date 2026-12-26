@@ -687,6 +687,12 @@ export function createForkInboxActions(
           },
         },
       );
+      const bot = client.readThread(refOf(entry))?.title?.trim();
+      client.notify({
+        type: "success",
+        title: bot ? m(msg`With ${{ bot }}`) : m(msg("With the agent")),
+        description: entry.title,
+      });
     },
 
     /** Stops the bot's work on an item, which then comes back as it was. */

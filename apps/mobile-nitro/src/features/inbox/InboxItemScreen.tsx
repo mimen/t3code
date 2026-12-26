@@ -517,7 +517,10 @@ function QuestionItem(
             disabled={talks ? !canOperate : !answerable || sending}
             onStop={talk.onStop}
             onSend={() => {
-              if (talks) void talk.say(answer.draftKey!, answer.draft?.customAnswer ?? "");
+              if (talks)
+                void talk.say(answer.draftKey!, answer.draft?.customAnswer ?? "").then((sent) => {
+                  if (sent) props.onClosed();
+                });
               else if (task) finish(false);
               else if (answers) void send(answers);
             }}
@@ -729,9 +732,10 @@ function OtherItem(
           key={asks.question}
           question={asks}
           disabled={!canOperate}
-          onAnswer={(words) =>
-            inboxActions.say(entry, draft, words, { text: words, attachments: [] })
-          }
+          onAnswer={(words) => {
+            inboxActions.say(entry, draft, words, { text: words, attachments: [] });
+            props.onClosed();
+          }}
         />
       ) : draft ? (
         <CommaDraftCard

@@ -116,10 +116,8 @@ export const withClosedForkInboxEntry = <T extends ForkInboxEntry>(
 export interface ForkInboxHeld {
   /** Items with words of the user on their way to the bot, by `forkInboxTalkId`. */
   readonly sending: ReadonlySet<string>;
-  /** The item on screen, which keeps its place while its bot has it. */
-  readonly staying: string | null;
 }
-const NOTHING_HELD: ForkInboxHeld = { sending: new Set(), staying: null };
+const NOTHING_HELD: ForkInboxHeld = { sending: new Set() };
 
 /** What is open now, with a bot, put off, or taken by the user into a thread of their own. */
 export function splitForkInbox<T extends ForkInboxEntry>(
@@ -134,11 +132,7 @@ export function splitForkInbox<T extends ForkInboxEntry>(
   for (const entry of entries) {
     if (entry.snoozedUntil && Date.parse(entry.snoozedUntil) > nowMs) snoozed.push(entry);
     else if (entry.startedThreadId) waiting.push(entry);
-    else if (
-      (entry.talk?.waitingSince || held.sending.has(forkInboxTalkId(entry))) &&
-      held.staying !== forkInboxTalkId(entry)
-    )
-      bots.push(entry);
+    else if (entry.talk?.waitingSince || held.sending.has(forkInboxTalkId(entry))) bots.push(entry);
     else open.push(entry);
   }
   return {

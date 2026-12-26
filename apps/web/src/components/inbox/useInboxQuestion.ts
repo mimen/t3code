@@ -128,7 +128,8 @@ export function useInboxQuestion(input: {
         attachments: prepared.attachmentsByQuestionId?.[single.id] ?? [],
       };
     });
-    input.onSaid?.(entry);
+    if (input.onSaid) input.onSaid(entry);
+    else onClosed(entry);
   };
   const typed = single ? (drafts[single.id]?.customAnswer?.trim() ?? "") : "";
   const typedFiles = single ? (files.counts[single.id] ?? 0) : 0;
