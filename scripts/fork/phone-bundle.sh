@@ -10,4 +10,10 @@ APP_VARIANT=fork CI=1 node_modules/.bin/expo export --platform ios --max-workers
   echo "The iPhone app's bundle does not build."
   exit 1
 }
-echo "The iPhone app's bundle builds ($(grep -oE '[0-9]+ modules' "$out/log" | tail -1))."
+modules=$(grep -oE '[0-9]+ modules' "$out/log" | tail -1) || {
+  # A bundler that was stopped from outside, say for want of memory, still exits 0.
+  tail -40 "$out/log"
+  echo "The iPhone app's bundle was not finished: the bundler stopped early."
+  exit 1
+}
+echo "The iPhone app's bundle builds ($modules)."

@@ -71,6 +71,9 @@ export const proveLostEdits = Effect.fn("proveLostEdits")(function* (
       "objects",
     ).trim();
     git(dir, "init", "--bare", "-q", repo);
+    // A machine without a Git name can't commit.
+    run("config", "user.name", "Proof");
+    run("config", "user.email", "proof@example.invalid");
     return { head, base, objects };
   });
   // Borrow objects read-only. All refs, synthetic merges and index writes stay in the bare repo.
