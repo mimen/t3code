@@ -20,7 +20,7 @@ jobs:
     name: Check
     # An upstream update has no one waiting to rerun it, so it stays off the shared Desktop WSL.
     runs-on: ${{ github.ref_name == 'sync/upstream' && 'i9-linux' || 'fork-check' }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
         with:
