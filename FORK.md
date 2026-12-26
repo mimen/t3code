@@ -110,8 +110,8 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `packages/client-runtime/src/state/entities.test.ts` | inbox: verify question status and Working placement |
 | `apps/mobile/src/features/terminal/ThreadTerminalRouteScreen.tsx` | inbox: display the dedicated session for a reviewed access action |
 | `apps/mobile-nitro/src/features/terminal/ThreadTerminalScreen.tsx` | inbox: display the dedicated session for a reviewed access action |
-| `apps/server/src/orchestration-v2/ProviderSessionManager.ts` | inbox: validate the live tool credential for the requesting thread |
-| `apps/server/src/orchestration-v2/ProviderSessionManager.test.ts` | inbox: verify active and stale Inbox credentials |
+| `apps/server/src/orchestration-v2/ProviderSessionManager.ts` | inbox: validate the live tool credential for the requesting thread and re-issue drifted credentials via `forkMcpCredential.ts` on warm session reuse |
+| `apps/server/src/orchestration-v2/ProviderSessionManager.test.ts` | inbox: verify active, stale, and post-provider-switch credentials |
 | `packages/client-runtime/src/state/threadRequests.ts` | inbox: select an asynchronous question without blocking chat |
 | `apps/web/src/components/chat/usePendingThreadRequests.ts` | inbox: the composer answers the attached question, and a card answers its own |
 | `apps/web/src/components/chat/TimelineWorkEntryRow.tsx` | inbox: draw a question where it was asked |

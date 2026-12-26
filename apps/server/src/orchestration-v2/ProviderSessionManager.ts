@@ -50,6 +50,7 @@ import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { isShutdownDeliveryReceipt } from "./forkShutdownSignal.ts"; // fork: live-turn-guard
+import { reprepareDriftedMcpCredential } from "./forkMcpCredential.ts"; // fork: inbox
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { normalizeModelMetricLabel } from "../observability/Attributes.ts";
@@ -2489,6 +2490,13 @@ export const layerWithOptions = (
                   }),
                 );
               }
+            } else {
+              // fork: inbox. Re-issue drifted MCP credentials when reusing a warm session.
+              yield* reprepareDriftedMcpCredential(
+                { sessions, mcpSessions, mcpGateway, prepareMcpSession },
+                { ...input, key: sessionKey(input.providerSessionId) },
+                (prepared) => void (preparedForCleanup = prepared),
+              );
             }
           }).pipe(
             Effect.onError(() =>

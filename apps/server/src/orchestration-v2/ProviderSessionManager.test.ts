@@ -2848,6 +2848,103 @@ it.effect(
 );
 
 it.effect(
+  "ProviderSessionManagerV2 re-issues MCP credentials when reusing a warm session after another provider",
+  () =>
+    Effect.gen(function* () {
+      const state = yield* Ref.make(emptyState);
+      const mcpConfigs = yield* Ref.make<
+        ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
+      >([]);
+      const effect = Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const registry = yield* McpSessionRegistry.McpSessionRegistry;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-provider-session-manager-mcp-switch");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const initial = yield* mcpSessions.read(threadId);
+        assert.ok(initial);
+        assert.equal(initial.providerInstanceId, modelSelection.instanceId);
+
+        // Another provider takes over the thread while this session stays warm in memory.
+        const otherInstanceId = ProviderInstanceId.make("antigravity");
+        yield* registry.revokeThread(threadId);
+        const other = yield* registry.issue({
+          threadId,
+          providerInstanceId: otherInstanceId,
+        });
+        yield* mcpSessions.set({ ...initial, ...other.config });
+        const otherToken = other.config.authorizationHeader.replace(/^Bearer\s+/, "");
+        assert.equal(
+          (yield* registry.resolve(otherToken))?.thread.providerInstanceId,
+          otherInstanceId,
+        );
+
+        // Switching back reuses the warm already-attached session and must restore its credential.
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const restored = yield* mcpSessions.read(threadId);
+        assert.ok(restored);
+        assert.equal(restored.providerInstanceId, modelSelection.instanceId);
+        assert.isUndefined(yield* registry.resolve(otherToken));
+        const restoredToken = restored.authorizationHeader.replace(/^Bearer\s+/, "");
+        assert.equal(
+          (yield* registry.resolve(restoredToken))?.thread.providerInstanceId,
+          modelSelection.instanceId,
+        );
+        assert.isTrue(
+          yield* manager.ownsMcpCredential(providerSessionId, threadId, restored.providerSessionId),
+        );
+
+        // If the other provider closed and cleared the thread's MCP session, reusing must re-issue.
+        yield* registry.revokeThread(threadId);
+        yield* mcpSessions.clear(threadId);
+        yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const reissued = yield* mcpSessions.read(threadId);
+        assert.ok(reissued);
+        assert.equal(reissued.providerInstanceId, modelSelection.instanceId);
+        assert.isTrue(
+          yield* manager.ownsMcpCredential(providerSessionId, threadId, reissued.providerSessionId),
+        );
+      });
+
+      yield* effect.pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            idleTimeoutMs: 60_000,
+            mcpConfigs,
+          }),
+        ),
+      );
+    }),
+);
+
+it.effect(
   "ProviderSessionManagerV2 withholds the preview capability when agent browser access is off",
   () =>
     Effect.gen(function* () {
