@@ -34,6 +34,7 @@ import { StandaloneStack } from "../layout/nested-stacks";
 import { ScrollView, useWindowDimensions, View } from "react-native";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { ForkNaturalSnoozeInput, useForkNaturalSnooze } from "./ForkNaturalSnoozeInput"; // fork: natural-snooze
 
 const durationAmounts = Array.from({ length: 99 }, (_, index) => index + 1);
 const modes = [
@@ -58,15 +59,17 @@ export function CustomSnoozeSheet(props: {
   const [amount, setAmount] = useState(2);
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [error, setError] = useState<string | null>(null);
+  const natural = useForkNaturalSnooze(props.onSnooze, props.onClose, setError); // fork: natural-snooze
   const { themeVariables: colors, themeAppearance } = useAppearancePreferences();
   const popoverWidth = Math.min(360, width - 32);
-  const popoverHeight = Math.min(error ? 364 : 324, height - 96);
+  const popoverHeight = Math.min(error ? 444 : 404, height - 96); // fork: natural-snooze
   const updateDate = (value: Date) => {
     setDate(value);
     setError(null);
   };
 
   const submit = () => {
+    if (natural.trySubmit()) return; // fork: natural-snooze
     const input: CustomSnoozeInput =
       mode === "date"
         ? { mode, date: localSnoozeDate(date), time: localSnoozeTime(date) }
@@ -108,6 +111,10 @@ export function CustomSnoozeSheet(props: {
             onClose={props.onClose}
             onSubmit={submit}
           >
+            {/* fork: natural-snooze */}
+            <View className="px-4 pt-3">
+              <ForkNaturalSnoozeInput {...natural.inputProps} onSubmit={submit} />
+            </View>
             <Host
               matchContents={{ vertical: true }}
               colorScheme={themeAppearance}

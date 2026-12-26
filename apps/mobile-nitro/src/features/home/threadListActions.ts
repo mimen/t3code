@@ -10,6 +10,7 @@ import {
   type ThreadMoveDestination,
 } from "@t3tools/client-runtime/state/thread-order";
 import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/thread-settled";
+import { chooseNaturalSnooze } from "./forkNaturalSnooze.ts"; // fork: natural-snooze
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
@@ -393,10 +394,12 @@ const SNOOZE_UNITS = [
  */
 export async function chooseCustomSnooze(): Promise<string | undefined> {
   const mode = await chooseOption(m(msg("Custom snooze")), [
+    { title: m(msg("Type a time")), selected: false }, // fork: natural-snooze
     { title: m(msg("Date and time")), selected: false },
     { title: m(msg("Duration")), selected: false },
   ]);
-  if (mode === 0) {
+  if (mode === 0) return chooseNaturalSnooze(); // fork: natural-snooze
+  if (mode === 1) {
     const now = new Date();
     return pickDate({
       title: m(msg("Snooze until")),
@@ -405,7 +408,7 @@ export async function chooseCustomSnooze(): Promise<string | undefined> {
       minimum: now,
     });
   }
-  if (mode !== 1) return undefined;
+  if (mode !== 2) return undefined; // fork: natural-snooze
   const unit =
     SNOOZE_UNITS[
       await chooseOption(

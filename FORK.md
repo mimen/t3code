@@ -501,5 +501,8 @@ When both sides add imports, use Git's diff3 conflict style and try `node script
 | `apps/web/src/browserHistoryStore.ts` | live-turn-guard: unsubscribe evicted threads from `followed` via `forkPruneUnfollowedPreviewThreads` |
 | `apps/web/src/components/chat/chatViewSend.ts` | live-turn-guard: back `draftFanoutSelectionsAtom` with a non-`keepAlive` sparse family and sweep idle `draftSendState` entries via `forkChatViewSendCache.ts` |
 | `apps/web/src/components/chat/QueuedRunsControl.tsx` | live-turn-guard: scope busy/steer/expand state per thread via `forkQueuedRunsThreadState.ts` across unkeyed thread switches |
+| `apps/mobile/src/features/threads/CustomSnoozeSheet.tsx` | natural-snooze: mount `ForkNaturalSnoozeInput` above the iOS custom snooze picker |
+| `apps/mobile/src/features/threads/CustomSnoozeSheet.android.tsx` | natural-snooze: mount `ForkNaturalSnoozeInput` above the Android custom snooze picker |
+| `apps/mobile-nitro/src/features/home/threadListActions.ts` | natural-snooze: add **Type a time** natural-language option to `chooseCustomSnooze` via `forkNaturalSnooze.ts` |
 
 <!-- prettier-ignore-end -->

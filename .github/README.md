@@ -287,7 +287,7 @@ A bot writes a short briefing around your schedule. See what needs a decision, w
 
 With SproutCode's Model Context Protocol (MCP) tools enabled, agents use [`t3_ask_user`](../apps/server/src/mcp/toolkits/thread/forkInbox.ts) to ask a question. The tool returns a request ID immediately. Answer in the Inbox or in the conversation on desktop, web or mobile. The answer arrives as a message in the original thread. <!-- features: inbox -->
 
-- Switch to **Quick** for short decisions. Snooze an item (including natural-language times on desktop and web), revisit it in History or undo an answer. <!-- features: natural-snooze -->
+- Switch to **Quick** for short decisions. Snooze an item (including natural-language times across desktop, web and mobile), revisit it in History or undo an answer. <!-- features: natural-snooze -->
 - Rate a bot's reports to help it decide what to send next.
 - When a bot links a question to Messages or Slack, replying there prompts it to check what you settled. An unclear reply leaves the question open.
 - Most questions stay out of phone notifications. On a bot's thread, a question left unanswered for an hour stops holding up its other work. <!-- features: urgent-picker-push stale-picker -->

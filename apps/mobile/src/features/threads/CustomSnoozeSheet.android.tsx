@@ -41,6 +41,7 @@ import {
   snoozeDateToPickerDate,
   snoozePickerLabels,
 } from "./customSnoozeDate";
+import { ForkNaturalSnoozeInput, useForkNaturalSnooze } from "./ForkNaturalSnoozeInput"; // fork: natural-snooze
 
 type Props = {
   readonly onClose: () => void;
@@ -85,8 +86,10 @@ export function CustomSnoozeSheet(props: Props) {
   const [amount, setAmount] = useState(2);
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [error, setError] = useState<string | null>(null);
+  const natural = useForkNaturalSnooze(props.onSnooze, props.onClose, setError); // fork: natural-snooze
   const pickerLabels = snoozePickerLabels(date, locale, is24Hour);
   const submit = () => {
+    if (natural.trySubmit()) return; // fork: natural-snooze
     const input: CustomSnoozeInput =
       mode === "date"
         ? { mode, date: localSnoozeDate(date), time: localSnoozeTime(date) }
@@ -154,6 +157,10 @@ export function CustomSnoozeSheet(props: Props) {
                 modifiers={[fillMaxWidth(), padding(24, 24, 24, 16)]}
               >
                 <Text style={titleTypography}>{gt`Custom snooze`}</Text>
+                {/* fork: natural-snooze */}
+                <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
+                  <ForkNaturalSnoozeInput {...natural.inputProps} onSubmit={submit} />
+                </RNHostView>
                 <RNHostView matchContents={{ vertical: true }} modifiers={[fillMaxWidth()]}>
                   <SegmentedControl
                     variant="card"
