@@ -157,6 +157,27 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
       historyOrigin: "v1_import",
       linkOrigin,
       tags: ["private"],
+      botId: "needs-you",
+      botReport: {
+        asks: 1,
+        owed: 0,
+        due: false,
+        status: "Working",
+        reportedAt: "2026-12-16T00:00:00.000Z",
+      },
+      botReply: {
+        runId: sourceRunId,
+        messageId: "msg:reply",
+        completedAt: "2026-12-16T00:00:00.000Z",
+      },
+      ownerBotThreadId: sourceThreadId,
+      botInbox: [
+        {
+          messageId: "msg:inbox",
+          text: "From the Dreamer",
+          sentAt: "2026-12-16T00:00:00.000Z",
+        },
+      ],
     };
     const sourceRun = makeSourceRun("completed");
     const result = yield* planFork(sourceRun, {
@@ -176,6 +197,11 @@ it.effect("resets a fork's pin, snooze, settle and delegation state but keeps it
     assert.equal(result.targetThread.historyOrigin, "v1_import");
     assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
     assert.deepEqual(result.targetThread.tags, ["private"]);
+    assert.isNull(result.targetThread.botId);
+    assert.isUndefined(result.targetThread.botReport);
+    assert.isUndefined(result.targetThread.botReply);
+    assert.isUndefined(result.targetThread.ownerBotThreadId);
+    assert.isUndefined(result.targetThread.botInbox);
     assert.equal(result.targetThread.projectId, sourceThread.projectId);
     assert.equal(result.targetThread.providerInstanceId, sourceThread.providerInstanceId);
     assert.deepEqual(result.targetThread.modelSelection, sourceThread.modelSelection);

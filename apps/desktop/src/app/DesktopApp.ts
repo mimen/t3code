@@ -18,6 +18,8 @@ import { installDesktopIpcHandlers } from "../ipc/DesktopIpcHandlers.ts";
 import * as DesktopAppActivation from "./DesktopAppActivation.ts";
 import * as DesktopAppIdentity from "./DesktopAppIdentity.ts";
 import * as DesktopClerk from "./DesktopClerk.ts";
+// fork: live-turn-guard
+import { forkMakeAuthReturnWindowOpener } from "./forkProviderAuthReturn.ts";
 import * as DesktopCustomFrontend from "./DesktopCustomFrontend.ts";
 import * as DesktopCliShim from "./DesktopCliShim.ts";
 import * as DesktopCliCommand from "./DesktopCliCommand.ts";
@@ -425,6 +427,9 @@ const startup = Effect.gen(function* () {
   yield* appIdentity.configure;
   yield* lifecycle.register;
   const languageReady = yield* Deferred.make<void>();
+  // fork: live-turn-guard
+  const windowReady = yield* Deferred.make<void>();
+  const desktopWindow = yield* DesktopWindow.DesktopWindow;
   const lifecycleContext =
     yield* Effect.context<DesktopLifecycle.DesktopLifecycleRuntimeServices>();
   yield* clerk.configure({
@@ -433,6 +438,8 @@ const startup = Effect.gen(function* () {
         .relaunch(reason, { execPath, reportFailure })
         .pipe(Effect.provideContext(lifecycleContext)),
     awaitLanguageReady: Deferred.await(languageReady),
+    // fork: live-turn-guard
+    ensureMainWindow: forkMakeAuthReturnWindowOpener(windowReady, desktopWindow.ensureMain),
   });
 
   yield* electronApp.whenReady.pipe(
@@ -467,6 +474,8 @@ const startup = Effect.gen(function* () {
   // Portal identity is prepared pre-ready; MIME helpers must not gate the backend or window.
   yield* linuxUrlHandler.register.pipe(Effect.forkScoped);
   yield* bootstrap(backendStarted).pipe(
+    // fork: live-turn-guard
+    Effect.ensuring(Deferred.succeed(windowReady, undefined)),
     Effect.catchCause((cause) => fatalStartupCause("bootstrap", cause)),
   );
 }).pipe(Effect.withSpan("desktop.startup"));

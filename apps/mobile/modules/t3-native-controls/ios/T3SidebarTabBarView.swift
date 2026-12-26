@@ -44,6 +44,8 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     didSet { if tabs != oldValue { updateItems() } }
   }
   var selectedTab = "threads" { didSet { updateSelection() } }
+  // fork: inbox. What is open in the Inbox, on its tab also while it is selected.
+  var forkInboxBadge = 0 { didSet { forkUpdateInboxBadge() } }
   var selectedColor: UIColor = .systemBlue { didSet { tabBar.tintColor = selectedColor } }
   var compact = false {
     didSet {
@@ -119,15 +121,37 @@ final class T3SidebarTabBarView: ExpoView, UITabBarDelegate {
     let symbols = [
       "threads": "text.bubble", "workflows": "point.3.connected.trianglepath.dotted",
       "usage": "chart.bar.xaxis", "settings": "gearshape",
+      "inbox": "tray", // fork: inbox
     ]
+    let botIcon = UIImage(named: "bot", in: iconBundle, compatibleWith: nil)?.withRenderingMode(.alwaysTemplate) // fork: bots-tab
     for (tab, label) in labels {
-      let icon = tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle")
+      let icon = tab == "bots" ? botIcon : tab == "pullRequests" ? pullRequestIcon : tab == "issues" ? issueIcon : UIImage(systemName: symbols[tab] ?? "circle") // fork: bots-tab
       let item = UITabBarItem(title: nil, image: tabIcon(icon), tag: 0)
       item.accessibilityLabel = label
       item.accessibilityIdentifier = "workspace-tab-\(tab)"
       if tab == "threads" { item.selectedImage = tabIcon(UIImage(systemName: "text.bubble.fill")) }
+      if tab == "inbox" { item.selectedImage = tabIcon(UIImage(systemName: "tray.fill")) } // fork: inbox
       itemsByTab[tab] = item
     }
+  }
+
+  // fork: inbox. The question purple-blue, not alarm red.
+  private func forkUpdateInboxBadge() {
+    guard let item = itemsByTab["inbox"] else { return }
+    item.badgeValue = forkInboxBadge > 0 ? "\(forkInboxBadge)" : nil
+    let indigo = UIColor(red: 0.310, green: 0.224, blue: 0.965, alpha: 1)
+    item.badgeColor = indigo
+    // iOS 26's glass bar draws badges from its appearance and ignores the item's badgeColor.
+    func tinted(_ base: UITabBarAppearance) -> UITabBarAppearance {
+      let appearance = base.copy()
+      for layout in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+        layout.normal.badgeBackgroundColor = indigo
+        layout.selected.badgeBackgroundColor = indigo
+      }
+      return appearance
+    }
+    tabBar.standardAppearance = tinted(tabBar.standardAppearance)
+    if let edge = tabBar.scrollEdgeAppearance { tabBar.scrollEdgeAppearance = tinted(edge) }
   }
 
   private func updateItems() {

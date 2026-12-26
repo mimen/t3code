@@ -83,6 +83,8 @@ import {
   Workflows,
 } from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
+// fork: live-turn-guard
+import { forkMakePrunedWebhookLookup } from "./forkWorkflowReliability.ts";
 import { routineSpan, withoutRoutineSpans } from "@t3tools/shared/observability";
 
 const SWEEP_EVERY = Duration.seconds(15);
@@ -128,6 +130,7 @@ const localNow = DateTime.withCurrentZoneLocal(DateTime.nowInCurrentZone);
 
 const make = Effect.fn("WorkflowEngine.make")(function* (
   registered: ReadonlyArray<readonly [WorkflowDefinition, EngineWorkflow]>,
+  pruneTriggers = true, // fork: live-turn-guard
 ) {
   const store = yield* WorkflowStore.WorkflowStore;
   const keyValues = yield* KeyValues;
@@ -181,6 +184,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     registered
       .filter(([definition]) => definition.name === name)
       .toSorted(([left], [right]) => right.version - left.version)[0];
+  const prunedWebhook = forkMakePrunedWebhookLookup(store, latest); // fork: live-turn-guard
 
   /** When the sweep resumes a paused run; undefined once it has used up its tries. */
   const resumesAt = (row: WorkflowStore.RunSummaryRow) => {
@@ -457,7 +461,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
     return earlier[0] ?? id;
   };
   // A schedule taken out and put back is new again: its first run is one interval away.
-  yield* store.triggersKeep(
+  // fork: live-turn-guard
+  yield* (pruneTriggers ? store.triggersKeep : () => Effect.void)(
     latestDefinitions.flatMap((definition) =>
       definition.triggers.flatMap((trigger) =>
         trigger.kind === "webhook" ? [] : [stateId(definition, trigger)],
@@ -744,7 +749,8 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         (yield* random.uuidV4());
       const idempotencyKey = `hook:${hook.hookId}:${key}`;
       // A retry of a run that exists starts nothing, so it takes none of the minute.
-      if (!(yield* store.runSeen(hook.workflow, idempotencyKey))) {
+      const seen = yield* store.runSeen(hook.workflow, idempotencyKey); // fork: live-turn-guard
+      if (!seen) {
         const now = DateTime.toEpochMillis(yield* DateTime.now);
         const recent = (hookStarts.get(hook.hookId) ?? []).filter((at) => now - at < 60_000);
         if (recent.length >= HOOK_RUNS_PER_MINUTE) {
@@ -752,6 +758,9 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         }
         hookStarts.set(hook.hookId, [...recent, now]);
       }
+      // fork: live-turn-guard
+      const pruned = seen ? yield* prunedWebhook(hook.workflow, idempotencyKey) : undefined;
+      if (pruned !== undefined) return Option.some({ runId: pruned });
       return Option.some(yield* start(hook.workflow, delivery.request, { idempotencyKey }));
     },
   );
@@ -1691,6 +1700,7 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
 export const layer = (
   definitions: ReadonlyArray<WorkflowDefinition>,
   store: typeof WorkflowStore.layer = WorkflowStore.layer,
+  pruneTriggers = true, // fork: live-turn-guard
 ) => {
   const registered = definitions.map(
     (definition) => [definition, engineWorkflow(definition)] as const,
@@ -1699,7 +1709,8 @@ export const layer = (
     Layer.empty,
     ...registered.map(([definition, engine]) => layerDefinition(definition, engine)),
   );
-  return Layer.effect(Workflows, make(registered)).pipe(
+  return Layer.effect(Workflows, make(registered, pruneTriggers)).pipe(
+    // fork: live-turn-guard
     Layer.provide(layerDefinitions),
     Layer.provide(store),
     Layer.provide(Layer.merge(layerKeyValues, layerEngineLink)),

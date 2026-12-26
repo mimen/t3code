@@ -111,6 +111,8 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
 import { runMobileComposerTransition } from "./draftHeroTransition";
+import { withDraftOneShotContext } from "./ForkOneShotToggle"; // fork: one-shot
+import { runForkSettle } from "./forkSettleCommand"; // fork: settle-command
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
@@ -276,6 +278,7 @@ interface ComposerSendInput {
   readonly panelAnimationsActive: boolean;
   readonly panelAnimationDurationMs: number;
   readonly keepFullHistory: boolean;
+  readonly onSettleThread: (() => void) | undefined; // fork: settle-command
   /** `/clear` can arm a fresh session on this thread. */
   readonly freshSessionAvailable: boolean;
   readonly resumeCompactionTokens: number | null;
@@ -377,6 +380,7 @@ export function useComposerSend(input: ComposerSendInput) {
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
+    onSettleThread, // fork: settle-command
     freshSessionAvailable,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -469,6 +473,12 @@ export function useComposerSend(input: ComposerSendInput) {
     },
   ) => {
     e?.preventDefault();
+    // fork: settle-command
+    const typed = detachedOverride?.prompt ?? promptRef.current;
+    const shown =
+      currentRouteThreadKeyRef.current === routeThreadKey ? { promptRef, composerRef } : null;
+    if (!directAnnotation && runForkSettle(typed, composerDraftTarget, shown, onSettleThread))
+      return;
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
@@ -1168,19 +1178,25 @@ export function useComposerSend(input: ComposerSendInput) {
     // Records bind attachments by the id each side knows: the local id for the optimistic
     // row, the upload id (or local id on the data-URL path) on the wire; the server
     // rebinds them to the persisted id.
+    // fork: one-shot
+    const isFirstMessage = !sendQueuesBehindSetup && (!isServerThread || activeMessageCount === 0);
     const buildOutgoingMessageContext = (attachmentIds: ReadonlyArray<string>) =>
-      buildMessageContext({
-        terminalContexts: composerTerminalContextsSnapshot,
-        reviewComments: composerReviewCommentsSnapshot,
-        previewAnnotations: composerPreviewAnnotationsSnapshot,
-        threadContexts: composerThreadContextsSnapshot,
-        environmentContexts: composerEnvironmentContextsSnapshot,
-        replyTo,
-        attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
-          attachment,
-          attachmentId: attachmentIds[index] ?? attachment.id,
-        })),
-      });
+      // fork: one-shot
+      withDraftOneShotContext(
+        isFirstMessage ? draftId : null,
+        buildMessageContext({
+          terminalContexts: composerTerminalContextsSnapshot,
+          reviewComments: composerReviewCommentsSnapshot,
+          previewAnnotations: composerPreviewAnnotationsSnapshot,
+          threadContexts: composerThreadContextsSnapshot,
+          environmentContexts: composerEnvironmentContextsSnapshot,
+          replyTo,
+          attachments: composerAttachmentsSnapshot.map((attachment, index) => ({
+            attachment,
+            attachmentId: attachmentIds[index] ?? attachment.id,
+          })),
+        }),
+      );
     const outgoingMessageContext = buildOutgoingMessageContext(
       composerAttachmentsSnapshot.map((attachment) => attachment.id),
     );
@@ -1864,7 +1880,9 @@ export function useComposerSend(input: ComposerSendInput) {
         const failedText =
           standaloneReferences.length === 0
             ? sendSnapshot.draftText
-            : `${sendSnapshot.draftText}\n${standaloneReferences.join(" ")}`;
+            : hasText // fork: live-turn-guard
+              ? `${sendSnapshot.draftText}\n${standaloneReferences.join(" ")}`
+              : standaloneReferences.join(" ");
         const failedFragment =
           failedRecords.length === 0
             ? null
@@ -1873,20 +1891,21 @@ export function useComposerSend(input: ComposerSendInput) {
                 source: { environmentId, threadId: threadIdForSend },
                 records: failedRecords,
               });
-        // An image-only message has nothing to copy, but its failure still needs a notice.
+        // fork: live-turn-guard
+        const hasCopyableContent = hasText || failedFragment !== null;
         toastManager.add(
           stackedThreadToast({
             type: "error",
             title: isAtomCommandInterrupted(failure)
               ? m(msg("Message may not have been sent"))
               : m(msg("Message not sent")),
-            description: hasText
+            description: hasCopyableContent // fork: live-turn-guard
               ? m(msg("Your new draft was kept. Copy the failed message to send it again."))
               : m(msg("Your new draft was kept.")),
             // The toast holds the only trace of the failed message, so it stays until dismissed.
             timeout: 0,
             data: { hideCopyButton: true },
-            ...(hasText
+            ...(hasCopyableContent // fork: live-turn-guard
               ? {
                   actionProps: {
                     children: m(msg("Copy message")),

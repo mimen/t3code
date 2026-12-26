@@ -30,6 +30,8 @@ import {
   WorkflowAgentError,
   type WorkflowAgents,
 } from "./WorkflowAgents.ts";
+// fork: live-turn-guard
+import { forkMakeLinkedCallOrGone, forkStoppedDeletedThread } from "./forkWorkflowReliability.ts";
 
 // A run acts for whoever owns this environment, not for an agent with modes of its own, so the
 // only ceiling on what it starts there is the access the link was paired with.
@@ -87,6 +89,8 @@ export const make = Effect.gen(function* () {
         (error) => new WorkflowAgentError({ reason: refused(environment, tool, error) }),
       ),
     );
+  // fork: live-turn-guard
+  const callOrGone = forkMakeLinkedCallOrGone(callPeer, retried, refused);
 
   const listed = Effect.fn("WorkflowAgentLinks.listed")(function* (
     environment: string,
@@ -207,6 +211,12 @@ export const make = Effect.gen(function* () {
         ...outputSchema,
         clientRequestId: requestId,
       });
+      // fork: bots. A queued send always names its run; only an inbox send has none.
+      if (sent.runId === undefined) {
+        return yield* new WorkflowAgentError({
+          reason: `${environment} queued the message to ${sent.threadId} without naming its turn.`,
+        });
+      }
       return { threadId: sent.threadId, turnId: sent.runId, environment };
     }
     if (input.project === undefined) {
@@ -289,21 +299,22 @@ export const make = Effect.gen(function* () {
       }
     });
     while (true) {
-      const waited = yield* call(environment, "t3_thread_wait", OrchestratorMcpThreadWaitResult, {
-        threadId: turn.threadId,
-        runId: turn.turnId,
-        timeoutMs: Duration.toMillis(WAIT_PIECE),
-      });
+      // fork: live-turn-guard
+      const waitedOpt = yield* callOrGone.waitTurn(
+        environment,
+        turn,
+        Duration.toMillis(WAIT_PIECE),
+      );
+      if (Option.isNone(waitedOpt)) return forkStoppedDeletedThread(turn.threadId);
+      const waited = waitedOpt.value;
       if (waited.timedOut) continue;
       // The wait follows restart continuations, so the run it names may be a later one.
       const turnId = waited.runId ?? turn.turnId;
       // The newest activity carries a turn's error, so a failed turn needs no second read.
-      const read = yield* call(environment, "t3_thread_read", OrchestratorMcpThreadReadResult, {
-        threadId: turn.threadId,
-        view: "activity",
-        limit: 10,
-        runLimit: 50,
-      });
+      // fork: live-turn-guard
+      const readOpt = yield* callOrGone.readActivity(environment, turn.threadId);
+      if (Option.isNone(readOpt)) return forkStoppedDeletedThread(turn.threadId);
+      const read = readOpt.value;
       // The read lists only the newest runs; an older turn's status is the one the wait gave.
       const status = read.recentRuns.find((run) => run.runId === turnId)?.status ?? waited.status;
       if (status === "completed") {

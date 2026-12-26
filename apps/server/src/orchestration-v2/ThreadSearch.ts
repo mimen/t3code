@@ -1,12 +1,12 @@
 import {
   IsoDateTime,
   MessageId,
-  OrchestrationThreadSearchSource,
   OrchestrationV2AppThreadJson,
   OrchestrationV2ThreadOpens,
   ThreadLinkedPullRequest,
   ThreadIssueLink,
   ThreadPullRequestLink,
+  OrchestrationThreadSearchSource, // fork: fleet-search
   type OrchestrationSearchThreadsInput,
   type OrchestrationSearchThreadsResult,
   type OrchestrationV2SearchThreadsInput,
@@ -45,6 +45,7 @@ import {
 } from "./messageSearchIndex.ts";
 import { loadOlderSettledThreadsPage } from "./ShellStream.ts";
 import { withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
+import * as Fleet from "./ForkFleetSearch.ts"; // fork: fleet-search, inbox
 
 // When the user last wrote in the thread aliased `threads`, as the clients
 // rank recency; agent notices and scheduled task prompts in the user role do not count.
@@ -100,12 +101,14 @@ const SearchRequest = Schema.Struct({
   projectIds: Schema.NullOr(TokenList),
   /** Threads the caller already lists, left out before the hit limit. */
   excludedThreadIds: TokenList,
+  ...Fleet.RequestFields, // fork: fleet-search
 });
 const SearchRow = Schema.Struct({
   messageId: MessageId,
   threadId: ThreadId,
   projectId: ProjectId,
   source: OrchestrationThreadSearchSource,
+  ...Fleet.RowFields, // fork: fleet-search
   text: Schema.String,
   messageCreatedAt: Schema.NullOr(IsoDateTime),
 });
@@ -408,6 +411,7 @@ export const messageHitsQuery = (
     hitLimit,
     projectIds,
     excludedThreadIds,
+    ...scope // fork: fleet-search
   }: typeof SearchRequest.Encoded,
 ) => sql`
     WITH eligible AS MATERIALIZED (
@@ -415,7 +419,7 @@ export const messageHitsQuery = (
       FROM orchestration_v2_projection_threads AS threads
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
-      WHERE ${searchableThreadCondition(sql, "threads")}
+    WHERE ${Fleet.searchedThreads(sql, scope)} -- fork: fleet-search
         AND projects.deleted_at IS NULL
         ${projectIds === null ? sql`` : sql`AND threads.project_id IN (SELECT value FROM json_each(${projectIds}))`}
         AND threads.thread_id NOT IN (SELECT value FROM json_each(${excludedThreadIds}))
@@ -462,7 +466,7 @@ export const messageHitsQuery = (
     }
       -- Answers to an agent's question show inside its question card, where
       -- neither find nor a jump can reach them.
-      AND messages.message_id NOT LIKE 'async-answer:%'
+      ${Fleet.readableMessages(sql, scope)} -- fork: fleet-search
       -- Nor can they reach a rolled-back turn, or a message of a stopped turn
       -- that no shown item carries, such as a queued prompt that never ran.
       AND NOT EXISTS (
@@ -540,7 +544,8 @@ export interface ThreadSearchHit {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
   readonly title: string;
-  readonly source: "title" | OrchestrationThreadSearchSource;
+  readonly source: "title" | Fleet.Source; // fork: fleet-search
+  readonly author?: Fleet.Author; // fork: fleet-search
   readonly snippet?: string;
   readonly messageCreatedAt?: string | null;
 }
@@ -558,7 +563,10 @@ export class ThreadSearch extends Context.Service<
      * palette ranks them, then message matches for the remaining threads.
      */
     readonly searchThreads: (
-      input: OrchestrationSearchThreadsInput & { readonly projectId?: ProjectId | undefined },
+      input: OrchestrationSearchThreadsInput & {
+        readonly projectId?: ProjectId | undefined;
+        readonly threadId?: ThreadId | undefined; // fork: fleet-search
+      },
     ) => Effect.Effect<{ readonly matches: ReadonlyArray<ThreadSearchHit> }, ThreadSearchError>;
     /**
      * The settled threads before `before` that clients omitting older settled threads should
@@ -611,7 +619,8 @@ const isUntouchedAutomated = (
 export const make = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const searchRows = SqlSchema.findAll({
+  const searchRows = Fleet.findAll(sql, {
+    // fork: fleet-search, inbox
     Request: SearchRequest,
     Result: SearchRow,
     execute: (request) => messageHitsQuery(sql, request),
@@ -658,7 +667,7 @@ export const make = Effect.gen(function* () {
       FROM orchestration_v2_projection_threads AS threads
       INNER JOIN projection_projects AS projects
         ON projects.project_id = threads.project_id
-      WHERE ${searchableThreadCondition(sql, "threads")}
+      WHERE ${searchableThreadCondition(sql, "threads", true)} -- fork: fleet-search, agents only
         AND projects.deleted_at IS NULL
         ${projectId === null ? sql`` : sql`AND threads.project_id = ${projectId}`}
     `,
@@ -713,6 +722,8 @@ export const make = Effect.gen(function* () {
       readonly excludedThreadIds?: ReadonlySet<ThreadId>;
       /** Off for an agent's search, which has no use for the user's picks. */
       readonly picks?: boolean;
+      readonly fleet?: boolean; // fork: fleet-search
+      readonly threadId?: ThreadId | undefined; // fork: fleet-search
     },
   ) {
     // One message per thread: the best word match, then what the user wrote,
@@ -743,6 +754,7 @@ export const make = Effect.gen(function* () {
           ...messageSearch,
           projectIds: input.projectIds,
           excludedThreadIds: [...(input.excludedThreadIds ?? [])],
+          ...Fleet.searchScope(input, buildMessageSearch(input.query, false)), // fork: fleet-search
         });
       }),
     );
@@ -807,7 +819,8 @@ export const make = Effect.gen(function* () {
       { picks: input.picks ?? true },
     );
     return {
-      matches: ranked.slice(0, limit).map(({ row, text, quality, offset }) => ({
+      // fork: fleet-search
+      matches: Fleet.bestMatches(ranked, input, limit, ({ row, text, quality, offset }) => ({
         hits: hitCount(row.threadId),
         threadId: row.threadId,
         messageId: row.messageId,
@@ -821,7 +834,7 @@ export const make = Effect.gen(function* () {
   });
 
   const search: ThreadSearch["Service"]["search"] = (input) =>
-    searchMessages({ ...input, projectIds: input.projectIds ?? null });
+    Fleet.forClients(searchMessages({ ...input, projectIds: input.projectIds ?? null })); // fork: fleet-search
 
   const emptyLatest = { latestUserMessageAt: null, hasAnyUserRoleMessage: 0 } as const;
   const rankTitles = Effect.fn("ThreadSearch.rankTitles")(function* <Row>(input: {
@@ -873,7 +886,7 @@ export const make = Effect.gen(function* () {
     const candidates = yield* read(titleCandidates({ projectId: input.projectId ?? null }));
     const titleById = new Map(candidates.map((row) => [row.thread.id, row.thread.title] as const));
     const titleRanked = yield* rankTitles({
-      candidates,
+      candidates: Fleet.onlyThread(candidates, input.threadId), // fork: fleet-search
       idOf: (row) => row.thread.id,
       subjectOf: (row, latest) => {
         const opens = row.thread.opens ?? null;
@@ -913,7 +926,13 @@ export const make = Effect.gen(function* () {
     // The message slots are for threads the titles miss: a weaker title match
     // found again by its messages would push out a better one.
     const shown = new Set(titleRanked.map(({ item }) => item.thread.id));
-    const { matches } = yield* searchMessages({
+    const { matches } = yield* Fleet.agentSearch(
+      searchMessages,
+      input,
+      titleHits,
+      limit,
+    )({
+      // fork: fleet-search
       query: input.query,
       limit: 50,
       projectIds: input.projectId === undefined ? null : [input.projectId],
@@ -928,7 +947,7 @@ export const make = Effect.gen(function* () {
       }));
     // Titles come first, but a fifth of the slots stay for message matches,
     // as the palette keeps its "In messages" section.
-    const messageSlots = Math.min(messageHits.length, Math.floor(limit / 5));
+    const messageSlots = Math.min(Fleet.untitled(messageHits, shown), Math.floor(limit / 5)); // fork: fleet-search
     return {
       matches: [...titleHits.slice(0, limit - messageSlots), ...messageHits].slice(0, limit),
     };

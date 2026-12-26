@@ -787,6 +787,35 @@ describe("EnvironmentThreads", () => {
     }),
   );
 
+  // fork: live-turn-guard
+  it.effect.each([
+    ["running", undefined],
+    ["completed", CACHED_SNAPSHOT_SEQUENCE + 1],
+  ] as const)(
+    "after a dropped connection, a thread that showed a %s subagent resumes from %s",
+    ([status, resumesFrom]) =>
+      Effect.gen(function* () {
+        const subagent = { id: NodeId.make("subagent"), threadId: THREAD_ID, status };
+        const harness = yield* makeHarness({ cached: BASE_PROJECTION });
+        yield* Queue.offer(
+          harness.inputs,
+          snapshot(
+            { ...BASE_PROJECTION, subagents: [subagent as OrchestrationV2Subagent] },
+            CACHED_SNAPSHOT_SEQUENCE + 1,
+          ),
+        );
+        yield* awaitThreadState(
+          harness.observed,
+          (value) => Option.isSome(value.data) && value.data.value.subagents.length === 1,
+        );
+
+        yield* harness.replaceSession;
+        yield* awaitSubscriptionCount(harness, 2);
+        // Without a cursor the server sends the whole thread, with what the subagent did meanwhile.
+        expect(yield* Ref.get(harness.lastSubscribeAfterSequence)).toBe(resumesFrom);
+      }),
+  );
+
   describe("cached work (#18188)", () => {
     const at = DateTime.makeUnsafe("2026-06-20T00:00:00.000Z");
     const parentThreadId = ThreadId.make("thread:parent");

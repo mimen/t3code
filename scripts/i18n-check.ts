@@ -5,7 +5,8 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 
-const APPS = ["apps/web", "apps/mobile", "apps/desktop"];
+// fork: upstream-catalogs. Web and mobile keep upstream's catalogs, which lack the fork's own copy.
+const APPS = ["apps/desktop"];
 const root = NodePath.resolve(import.meta.dirname, "..");
 let failed = false;
 

@@ -1,3 +1,5 @@
+import { activeForkBotLimit } from "@t3tools/contracts/forkBots"; // fork: bots
+import { isForkInboxAnswer } from "@t3tools/contracts/forkInbox"; // fork: inbox
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
@@ -23,6 +25,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { unlessRestartDisabled } from "./ForkRestartGuard.ts"; // fork: live-turn-guard
 import * as ServerSettings from "../serverSettings.ts";
 import {
   restartContinuationBlocked,
@@ -174,7 +177,7 @@ const cancelledItem = (
       };
 
 export const make = Effect.gen(function* () {
-  const settings = yield* ServerSettings.ServerSettingsService;
+  const settings = unlessRestartDisabled(yield* ServerSettings.ServerSettingsService); // fork: live-turn-guard
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
@@ -434,6 +437,7 @@ export const make = Effect.gen(function* () {
           .filter(
             (message) =>
               message.createdBy === "user" &&
+              !isForkInboxAnswer(message) && // fork: inbox. Nobody reviews its queue.
               message.scheduledTaskId === undefined &&
               message.notification === undefined &&
               message.delegatedCompletion === undefined,
@@ -453,7 +457,9 @@ export const make = Effect.gen(function* () {
                 !retryableMessageIds.has(message.id) &&
                 message.notification === undefined &&
                 message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+                (message.scheduledTaskId !== undefined ||
+                  message.creationSource === "mcp" ||
+                  isForkInboxAnswer(message)), // fork: inbox
             ),
           )
         : [];
@@ -589,6 +595,9 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
+        // fork: bots. These wait for a subscription, which starts them; a hold would strand them.
+        if (activeForkBotLimit(projection.thread)?.on === null && queuedRuns.includes(run))
+          continue;
         if (run.queueHeld === true && retryableRuns.length === 0) continue;
         events.push({
           id: yield* allocateEventId(),

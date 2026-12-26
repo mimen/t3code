@@ -26,6 +26,7 @@ import type { M } from "gt-i18n";
 
 import { formatSubagentDisplayTitle } from "./subagentDisplay.ts";
 import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
+import { forkThreadShell, type ForkThreadShell } from "./forkThreadShell.ts"; // fork: bots, collab, inbox
 
 export interface EnvironmentProject extends OrchestrationProjectShell {
   readonly environmentId: EnvironmentId;
@@ -190,7 +191,8 @@ function threadRunStatusIsActive(status: ThreadRuntimeSummary["status"]): boolea
   );
 }
 
-export interface EnvironmentThreadShell {
+export interface EnvironmentThreadShell extends ForkThreadShell {
+  // fork: bots, collab, inbox
   readonly environmentId: EnvironmentId;
   /** Set only while `threadFollowsConnection`, so a phase change leaves idle rows as they are. */
   readonly connectionPhase?: EnvironmentConnectionPhase | undefined;
@@ -434,6 +436,7 @@ export function presentThreadShell(
     limitRecovery: thread.limitRecovery ?? null,
     pinnedAt: nullableIso(thread.pinnedAt ?? null),
     autoSettleDisabledAt: nullableIso(thread.autoSettleDisabledAt ?? null),
+    ...forkThreadShell(thread, waitsOnUserAction), // fork: bots, collab, inbox
     pinOrderKey: thread.pinOrderKey ?? null,
     activeOrderKey: thread.activeOrderKey ?? null,
     ...(thread.activeOrderAt === undefined

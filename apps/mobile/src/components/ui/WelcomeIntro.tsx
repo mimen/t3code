@@ -31,11 +31,12 @@ import { useControlTheme } from "./useControlTheme";
 
 type Scheme = "light" | "dark";
 type LayerName = (typeof layers)[number]["name"];
+const sprout = require("../../../assets/sprout/welcome.png"); // fork: branding
 const sources = {
   dark: {
     horizon: require("../../../assets/welcome-motion/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/orbits.png"),
-    mark: require("../../../assets/welcome-motion/mark.png"),
+    mark: sprout,
     light: require("../../../assets/welcome-motion/light.png"),
     trail: require("../../../assets/welcome-motion/trail.png"),
     spark: require("../../../assets/welcome-motion/spark.png"),
@@ -43,7 +44,7 @@ const sources = {
   light: {
     horizon: require("../../../assets/welcome-motion/light/horizon.jpg"),
     orbits: require("../../../assets/welcome-motion/light/orbits.png"),
-    mark: require("../../../assets/welcome-motion/light/mark.png"),
+    mark: sprout,
     light: require("../../../assets/welcome-motion/light/light.png"),
     trail: require("../../../assets/welcome-motion/light/trail.png"),
     spark: require("../../../assets/welcome-motion/light/spark.png"),

@@ -609,6 +609,8 @@ export interface ProviderAdapterTurnInput {
   readonly resume?: true;
   readonly attemptId: RunAttemptId;
   readonly rootNodeId: NodeId;
+  /** fork: bots. The thread's bot brief, read fresh for this turn. */
+  readonly botInstructions?: string;
   readonly providerThread: OrchestrationV2ProviderThread;
   readonly message: ProviderAdapterTurnMessage;
   /** Leading characters of `message.text` that are inline handoff context, not the user's words. */

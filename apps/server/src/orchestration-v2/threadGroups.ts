@@ -40,6 +40,7 @@ export const newGroupFor = (
 ): ThreadGroup | undefined =>
   isListedThreadLineage(thread.lineage) &&
   thread.delegatedFrom == null &&
-  thread.workflowRun == null
+  thread.workflowRun == null &&
+  (thread as { readonly botId?: string | null }).botId == null // fork: bots
     ? { id: NodeCrypto.randomUUID(), name: groupName(thread.title) }
     : undefined;

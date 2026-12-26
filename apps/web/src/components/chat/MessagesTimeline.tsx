@@ -5,6 +5,11 @@ import { toastReadAloudError } from "./ReadAloudButton";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
+import { THREAD_FIND_BAR_RESERVED_HEIGHT } from "./ThreadFindBar"; // fork: inbox
+import { ForkInboxJumps, useForkInboxTargets } from "./ForkInboxJump"; // fork: inbox
+import { ForkQuestionJump } from "./ForkQuestionJump"; // fork: inbox
+import { ForkQuestionMark } from "./ForkQuestionCard"; // fork: inbox
+import { useForkBotReplyReveal } from "./useForkBotReplyReveal"; // fork: bots
 import {
   historyGapSeamsByRow,
   INITIAL_THREAD_HISTORY_AUTO_LOAD_STATE,
@@ -1715,6 +1720,13 @@ const ConversationTimeline = memo(function ConversationTimeline({
     rows,
     contentInsetEndAdjustment,
   });
+  // fork: bots. An unseen reply on a bot thread opens in view, like a find match.
+  useForkBotReplyReveal({
+    threadRef: citationThreadRef,
+    rows,
+    listRef,
+    ready: findListReady && !restoringThreadPosition,
+  });
 
   const activeFindDeferredTurnKey =
     activeFindMatch === null
@@ -1782,6 +1794,34 @@ const ConversationTimeline = memo(function ConversationTimeline({
             />
           ))
       : null;
+  // fork: inbox. Index scrolling can stop short of the composer's footer inset.
+  const jumpToDecision = useStableCallback(async (index: number) => {
+    const list = listRef.current;
+    const id = rows[index]?.id;
+    if (!list || !id) return;
+    const offset =
+      TIMELINE_MINIMAP_TARGET_OFFSET + (findActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0);
+    const align = () => {
+      const viewport = list.getScrollableNode();
+      const row = viewport?.querySelector<HTMLElement>(
+        `[data-timeline-row-id="${CSS.escape(id)}"]`,
+      );
+      if (!viewport || !row) return false;
+      viewport.scrollTop +=
+        row.getBoundingClientRect().top - viewport.getBoundingClientRect().top - offset;
+      return true;
+    };
+    if (align()) return;
+    await list.scrollToIndex({ index, animated: false, viewOffset: offset });
+    if (listRef.current === list) align();
+  });
+  const jumps = useForkInboxTargets(
+    rows,
+    jumpToDecision,
+    listIdentityKey,
+    timelineEntries,
+    historyControls,
+  ); // fork: inbox
   const renderItem = ({ item }: { item: MessagesTimelineRow }) => (
     <TimelineRowCtx value={sharedState}>
       {gapControls(item.id)}
@@ -1791,6 +1831,10 @@ const ConversationTimeline = memo(function ConversationTimeline({
         onPauseCapture={(event) => onAudioPlaybackChange(item.id, event)}
         onEndedCapture={(event) => onAudioPlaybackChange(item.id, event)}
       >
+        {/* fork: inbox */}
+        <ForkInboxJumps value={jumps}>
+          <ForkQuestionMark rowId={item.id} />
+        </ForkInboxJumps>
         <div
           ref={observeLaneWidth}
           // An HTML preview can run wider than this lane, which stays the chat column's width.
@@ -1798,7 +1842,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
           data-timeline-root="true"
         >
           <AudioPreviewUnmountContext value={onAudioUnmount}>
-            <TimelineRowContent row={item} />
+            <ForkInboxJumps value={jumps}>
+              <TimelineRowContent row={item} />
+            </ForkInboxJumps>
           </AudioPreviewUnmountContext>
         </div>
       </div>
@@ -1808,6 +1854,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
     identity: listIdentityKey,
     rowCount: rows.length,
     sharedState,
+    questionPassages: jumps.passagesKey, // fork: inbox
     gapRowsKey,
     gapLoading: gapSeamsByRow.size > 0 && historyLoading,
   };
@@ -1947,6 +1994,14 @@ const ConversationTimeline = memo(function ConversationTimeline({
               )}
               ListHeaderComponent={listHeader}
               ListFooterComponent={timelineListFooter}
+            />
+            {/* fork: inbox */}
+            <ForkQuestionJump
+              rows={rows}
+              jumps={jumps}
+              listRef={listRef}
+              viewport={attachedViewport?.scrollNode ?? null}
+              bottomInset={contentInsetEndAdjustment}
             />
             <TimelineMinimap
               ref={minimapRef}

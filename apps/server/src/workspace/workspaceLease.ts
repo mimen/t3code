@@ -42,6 +42,9 @@ export const withWorkspaceLease = <A, E, R>(
   effect: Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E, R> => workspaceLease(cwd, EXCLUSIVE, effect);
 
+// fork: live-turn-guard. A folder's lease is held under the path as it was given.
+export const workspaceLeaseKeys = (roots: ReadonlyArray<string>) => Effect.succeed(roots);
+
 /** Waits out exclusive holders of the folder; shared holders never wait on each other. */
 const withSharedWorkspaceLease = <A, E, R>(
   cwd: string,

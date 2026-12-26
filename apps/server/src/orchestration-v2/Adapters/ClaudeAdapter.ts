@@ -2955,6 +2955,7 @@ export function makeClaudeQueryOptions(input: {
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
+  readonly botInstructions?: string | undefined; // fork: bots
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
   readonly browserToolsAvailable?: boolean;
@@ -3096,7 +3097,12 @@ export function makeClaudeQueryOptions(input: {
     ...threadIdentity,
     ...(input.resumeSessionAt === undefined ? {} : { resumeSessionAt: input.resumeSessionAt }),
     ...(input.allowedTools === undefined ? {} : { allowedTools: [...input.allowedTools] }),
-    ...(input.disallowedTools === undefined ? {} : { disallowedTools: [...input.disallowedTools] }),
+    // fork: inbox — retain the SDK picker in standalone sessions.
+    ...(input.mcpServers?.[CLAUDE_T3_MCP_SERVER] !== undefined
+      ? { disallowedTools: [...new Set([...(input.disallowedTools ?? []), "AskUserQuestion"])] }
+      : input.disallowedTools === undefined
+        ? {}
+        : { disallowedTools: [...input.disallowedTools] }),
     ...(input.canUseTool === undefined ? {} : { canUseTool: input.canUseTool }),
     ...(input.allowDangerouslySkipPermissions === true
       ? { allowDangerouslySkipPermissions: true }
@@ -3145,6 +3151,7 @@ export function makeClaudeQueryOptions(input: {
               (deviceInstructions
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "")),
+        ...(input.botInstructions ? [input.botInstructions] : []), // fork: bots. Put the role after shared operating instructions.
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
@@ -3294,10 +3301,16 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__html_render",
   "mcp__t3-code__send_to_user",
   "mcp__t3-code__t3_submit_output",
+  "mcp__t3-code__t3_bot_status", // fork: bots
+  "mcp__t3-code__t3_list_requests", // fork: inbox
 ];
 
 // The name this adapter registers T3's MCP server under, and so the one Claude gives for it.
 const CLAUDE_T3_MCP_SERVER = "t3-code";
+const FORK_INBOX_TOOLS: readonly string[] = [
+  "mcp__t3-code__t3_ask_user",
+  "mcp__t3-code__t3_update_request",
+];
 
 // request_secret can wait an hour; exceed Claude's default 60 s timeout.
 export const CLAUDE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
@@ -3320,7 +3333,7 @@ export function claudeMcpQueryOverrides(input: {
   }
   const tools = session.tools ?? McpProviderSession.EMPTY_MCP_PROVIDER_SESSION_TOOLS;
   const mcpAllowedTools = input.readOnlySandbox
-    ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
+    ? [...CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS, ...FORK_INBOX_TOOLS] // fork: inbox
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
@@ -14959,6 +14972,20 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             } satisfies PermissionResult;
           }
 
+          // fork: inbox. Claude sends these pre-approved communication tools back through
+          // canUseTool in Plan mode. Only the current thread's T3 session can post them.
+          if (
+            context.input.runtimePolicy.interactionMode === "plan" &&
+            FORK_INBOX_TOOLS.includes(toolName) &&
+            (yield* mcpSessions.read(context.input.threadId)) !== undefined
+          ) {
+            return {
+              behavior: "allow",
+              updatedInput: toolInput,
+              toolUseID: nativeRequestId,
+            } satisfies PermissionResult;
+          }
+
           if (
             context.input.runtimePolicy.interactionMode === "plan" &&
             context.input.runtimePolicy.approvalPolicy === "never"
@@ -15828,6 +15855,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           );
           const queryOptions = makeClaudeQueryOptions({
             agentFeedback: turnInput.agentFeedback ?? "off",
+            botInstructions: turnInput.botInstructions, // fork: bots
             modelSelection: turnInput.modelSelection,
             modelCatalog: catalog,
             nativeThreadId,
@@ -16966,11 +16994,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 Effect.tap(() => Effect.sync(commitOffer)),
               ),
             ).pipe(
-              Effect.onError(() =>
-                currentTurn.pendingSteers.delete(steerUuid)
-                  ? emitSteerStatus(currentTurn, messageId, "completed")
-                  : Effect.void,
-              ),
+              // fork: live-turn-guard -- keep rejected steers pending so failed or stopped turns rescue them.
+              Effect.onError(() => Effect.sync(() => currentTurn.pendingSteers.delete(steerUuid))),
             );
             yield* scheduleSteerBackgroundMoves(currentTurn, existing);
           },

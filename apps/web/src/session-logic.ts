@@ -1,3 +1,5 @@
+import { forkInboxDelivery, forkInboxPeers } from "./forkInboxDelivery"; // fork: inbox
+import { forkInboxAnswerVisibleOnCard } from "@t3tools/contracts/forkInbox"; // fork: inbox
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
@@ -70,6 +72,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
+  readonly forkLinkedWork?: boolean; // fork: inbox
   readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
@@ -302,6 +305,7 @@ const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"
   "handoff_request",
   "link_request",
   "subagent",
+  "comma_draft", // fork: comma-drafts
 ]);
 
 const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
@@ -312,6 +316,7 @@ const PERSISTENT_RESOURCE_V2_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"
   "feedback_request",
   "handoff_request",
   "link_request",
+  "comma_draft", // fork: comma-drafts
 ]);
 
 export function timelineEntryIsPersistentResourceCard(entry: TimelineEntry): boolean {
@@ -658,6 +663,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         : [],
     ),
   );
+  const inboxPeers = forkInboxPeers(
+    foldedAnswerRunIdByMessageId.size ? input.visibleTurnItems : [],
+  ); // fork: inbox
   for (const row of input.visibleTurnItems) {
     const { item } = row;
     if (turnItemIsWorkspacePreparation(item) && !item.deferredWork) continue;
@@ -671,9 +679,12 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     if (
       item.type === "user_message" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
-    )
+      forkInboxAnswerVisibleOnCard(foldedAnswerRunIdByMessageId, item.messageId, item.runId) // fork: inbox
+    ) {
+      const ask = inboxPeers.get(row);
+      if (ask) entries.push(forkInboxDelivery(row, ask)); // fork: inbox
       continue;
+    }
     const createdAt = projectedItemCreatedAt(row);
     const attempt = resolveAttempt(item);
     const attemptMetadata = attempt === undefined ? {} : { attempt };
@@ -830,7 +841,15 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       id: item.id,
       kind: "work",
       createdAt,
-      entry: projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+      // fork: inbox
+      entry:
+        inboxPeers.has(row) &&
+        (row.item.type === "command_execution" || row.item.type === "file_change")
+          ? {
+              ...projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
+              forkLinkedWork: true,
+            }
+          : projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
       ...attemptMetadata,
     });
 

@@ -8,6 +8,7 @@ import {
   type SidebarListMarker,
   type SidebarSection,
 } from "./Sidebar.logic";
+import { belowBotsBlock, botsBlock } from "./Sidebar.forkBots.logic"; // fork: bots
 
 const stationary = { x: 0, y: 0, scaleX: 1, scaleY: 1 };
 const hidden = { ...stationary, scaleY: 0 };
@@ -109,6 +110,7 @@ export function createSidebarCollisionDetection(
     activationY?: number | null;
   } = {},
 ): CollisionDetection {
+  if (options.items) options = { ...options, items: belowBotsBlock(options.items) }; // fork: bots
   const validity = new Map<string, boolean>();
   const { items, activationY } = options;
   const dividerId = sidebarMarkerId("pinned-divider");
@@ -210,6 +212,8 @@ export function createSidebarSortingStrategy(input: {
     }
     const groups: Record<SidebarSection, Row[]> = {
       pinned: [],
+      needs: [], // fork: bots
+      bots: [], // fork: bots
       active: [],
       working: [],
       snoozed: [],
@@ -219,6 +223,7 @@ export function createSidebarSortingStrategy(input: {
     let slimHeight = input.slimHeight;
     let headerScale: number | undefined;
     for (const [index, item] of items.entries()) {
+      if (item.kind === "thread" && (item.section === "bots" || item.section === "needs")) continue; // fork: bots
       if (item.kind === "marker") {
         if (isShelfHeader(item)) {
           const height = rects[index]?.height;
@@ -292,6 +297,7 @@ export function createSidebarSortingStrategy(input: {
       if (groups[name].length > 0) projected.push(...groups[name]);
       else marker(`${name}-placeholder`);
     };
+    projected.push(...botsBlock(items)); // fork: bots
     marker("pinned-header");
     projected.push(...groups.pinned);
     marker("pinned-divider");

@@ -21,6 +21,7 @@ import {
   readThreadPreviewState,
   type ThreadPreviewState,
 } from "~/previewStateStore";
+import { forkPruneUnfollowedPreviewThreads } from "~/forkPreviewStateCleanup"; // fork: live-turn-guard
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {
   readProject,
@@ -692,6 +693,7 @@ function recordPreviewTitles(
 export function startPreviewTitleRecording(): () => void {
   const followed = new Map<string, () => void>();
   const followNewThreads = (refs: ReadonlyMap<string, ScopedThreadRef>) => {
+    forkPruneUnfollowedPreviewThreads(followed, refs); // fork: live-turn-guard
     for (const [threadKey, threadRef] of refs) {
       if (followed.has(threadKey)) continue;
       const atom = previewStateAtom(threadKey);

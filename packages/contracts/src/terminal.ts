@@ -1,3 +1,4 @@
+import { ForkInboxActionTarget } from "./forkPreparedAction.ts"; // fork: inbox
 import * as Schema from "effect/Schema";
 import { TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
@@ -291,6 +292,7 @@ export const TERMINAL_BRACKETED_PASTE_START = "\x1b[200~";
 export const TERMINAL_BRACKETED_PASTE_END = "\x1b[201~";
 
 export const TerminalWriteInput = Schema.Struct({
+  forkInboxAction: Schema.optionalKey(ForkInboxActionTarget), // fork: inbox
   ...TerminalSessionInput.fields,
   data: Schema.String.check(Schema.isMaxLength(TERMINAL_WRITE_MAX_LENGTH)),
   // Older servers ignore the phase and still receive the bracket markers in data.
@@ -306,7 +308,7 @@ export const TerminalWriteInput = Schema.Struct({
 }).check(
   Schema.makeFilter(({ data, plainWrite }) => (plainWrite === "abort") === (data.length === 0)),
 );
-export type TerminalWriteInput = typeof TerminalWriteInput.Encoded;
+export type TerminalWriteInput = typeof TerminalWriteInput.Type; // fork: inbox, preserve the request ID brand on RPC input
 
 /** Splits input into writes that fit `TerminalWriteInput`, never between a surrogate pair. */
 export function chunkTerminalWrite(data: string): ReadonlyArray<string> {

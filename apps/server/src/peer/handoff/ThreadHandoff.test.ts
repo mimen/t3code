@@ -1,3 +1,4 @@
+import * as SqlClient from "effect/sql/SqlClient"; // fork: bots
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -18,6 +19,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { expect, it } from "@effect/vitest";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Context from "effect/Context";
@@ -431,6 +433,7 @@ const makeLaptop = (
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
       threads: Context.get(core, ThreadManagement.ThreadManagementService),
       handoff: Context.get(here, ThreadHandoff.ThreadHandoff),
+      sql: Context.get(linking, SqlClient.SqlClient), // fork: bots
     };
   });
 
@@ -1710,4 +1713,229 @@ it.live("an agent's accepted move that then fails does not read as accepted", ()
       ).toContain(lastError);
     }),
   ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("refuses moving a thread while a background command is still running (D1)", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:bg-cmd:seed"),
+        threadId,
+        messageId: MessageId.make("message:bg-cmd:seed"),
+        text: "Start a background command.",
+        attachments: [],
+        dispatchMode: { type: "start_immediately" },
+      });
+      const seeded = yield* idle(a.orchestrator, threadId);
+      const activePt = seeded.providerThreads[0]!;
+      const now = yield* DateTime.now;
+      yield* a.sink.write({
+        events: [
+          {
+            id: EventId.make("event:bg-cmd:pt"),
+            type: "provider-thread.updated",
+            threadId,
+            driver: activePt.driver,
+            occurredAt: now,
+            payload: {
+              ...activePt,
+              pendingBackgroundTasks: [
+                {
+                  taskId: "cmd-running-1",
+                  kind: "command",
+                  command: "build server",
+                  awaited: true,
+                },
+              ],
+              updatedAt: now,
+            },
+          },
+        ],
+      });
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("refused");
+      expect((yield* a.orchestrator.getThreadProjection(threadId)).thread.handoff).toBeUndefined();
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("refuses moving a bot thread (D2)", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "thread.bot.set",
+        commandId: CommandId.make("command:bot:set"),
+        threadId,
+        botId: "ops-bot" as never,
+      });
+      const refused = yield* a.handoff
+        .start({ threadId, environmentId: box.environmentId })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("refused");
+      expect(refused.message).toContain("Bot");
+      const opts = yield* a.handoff.options(threadId);
+      expect(opts.every((option) => option.reason !== null)).toBe(true);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live("preserves attachment-only messages and notes dropped attachments across a move (D5)", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const path = yield* Path.Path;
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+      const a = yield* makeLaptop(laptopRepo, turns);
+      yield* linkTo(a.links, b, "full-access");
+      yield* createThread(a, laptopRepo);
+      yield* a.orchestrator.dispatch({
+        type: "message.dispatch",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("command:send:attachment-only"),
+        threadId,
+        messageId: MessageId.make("message:attachment-only"),
+        text: "",
+        attachments: [
+          {
+            type: "image",
+            id: "att-1" as never,
+            name: "error-screenshot.png",
+            mimeType: "image/png",
+            sizeBytes: 1024,
+          },
+        ],
+        dispatchMode: { type: "start_immediately" },
+      });
+      yield* idle(a.orchestrator, threadId);
+      const moved = yield* a.handoff.start({ threadId, environmentId: box.environmentId });
+      expect(moved.state).toBe("departed");
+      if (moved.state !== "departed") return;
+      const there = yield* idle(b.orchestrator, moved.threadId);
+      expect(there.messages.some((message) => message.text.includes("error-screenshot.png"))).toBe(
+        true,
+      );
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "fails a confirming move instead of freezing forever when the peer link is removed (D6)",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, laptopRepo);
+        yield* a.orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("command:handoff:departing"),
+          threadId,
+          expected: null,
+          handoff: {
+            state: "departing",
+            handoffId: "handoff-unlinked-1",
+            environmentId: box.environmentId,
+            label: "Box",
+            projectId: ProjectId.make("project:box"),
+          },
+        });
+        yield* a.orchestrator.dispatch({
+          type: "thread.handoff.update",
+          commandId: CommandId.make("command:handoff:confirming"),
+          threadId,
+          expected: "departing",
+          handoff: {
+            state: "departing",
+            handoffId: "handoff-unlinked-1",
+            environmentId: box.environmentId,
+            label: "Box",
+            projectId: ProjectId.make("project:box"),
+            confirmingImport: true,
+          },
+        });
+        yield* a.links.unlink(box.environmentId);
+        yield* a.handoff.settle(threadId);
+        const after = yield* a.orchestrator.getThreadProjection(threadId);
+        expect(after.thread.handoff?.state).toBe("failed");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live(
+  "includes enabled thread-bound scheduled tasks in the destination continuation prompt (D3)",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const { root, laptopRepo, boxRepo } = yield* makeRepos;
+        const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const b = yield* serveBox(boxRepo, path.join(root, "box-state"), turns);
+        const a = yield* makeLaptop(laptopRepo, turns);
+        yield* linkTo(a.links, b, "full-access");
+        yield* createThread(a, laptopRepo);
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        yield* a.sql`
+          INSERT INTO scheduled_tasks ${a.sql.insert({
+            task_id: "task:handoff-d3",
+            title: "Nightly check",
+            prompt: "Run health sweep",
+            enabled: 1,
+            schedule_json: '{"type":"interval","everyMs":3600000}',
+            project_id: "project:laptop",
+            thread_id: threadId,
+            workspace_strategy_json: '{"type":"root"}',
+            model_selection_json: '{"instanceId":"codex","model":"gpt-5.4"}',
+            runtime_mode: "full-access",
+            interaction_mode: "default",
+            created_by: "user",
+            creation_source: "web",
+            created_at: nowIso,
+            updated_at: nowIso,
+            next_run_at: nowIso,
+            last_run_at: null,
+            last_run_status: "never",
+            last_run_error: null,
+            run_count: 0,
+          })}
+        `;
+        const moved = yield* a.handoff.start({
+          threadId,
+          environmentId: box.environmentId,
+          projectId: ProjectId.make("project:box"),
+        });
+        expect(moved.state).toBe("departed");
+        if (moved.state !== "departed") return;
+        yield* idle(b.orchestrator, moved.threadId);
+        const captured = yield* Ref.get(turns);
+        const promptText = captured.map((turn) => turn.text).join("\n");
+        expect(promptText).toContain("Scheduled tasks on the source machine");
+        expect(promptText).toContain("Nightly check");
+        expect(promptText).toContain("Run health sweep");
+      }),
+    ).pipe(Effect.provide(layerTestHost)),
 );

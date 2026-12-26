@@ -139,6 +139,11 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as ForkBotLimits from "./ForkBotLimits.ts"; // fork: bots
+import * as Fork from "./ForkOrchestrator.ts"; // fork: bots, inbox, collab
+import { checkedBotReport } from "./ForkTaskGate.ts"; // fork: inbox
+import { forkBotInbox, forkBotSnoozeItem } from "@t3tools/contracts/forkBots"; // fork: bots
+import { editForkOwners, forkOwnerFields } from "@t3tools/contracts/forkCollab"; // fork: collab
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import {
@@ -490,6 +495,13 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /** fork: bots. Places an idle bot thread for its next run, then starts its queue if it can. */
+  readonly resumeForkBot: (
+    threadId: ThreadId,
+  ) => Effect.Effect<
+    (ForkBotLimits.ForkBotPlacement & { readonly owedRun: OrchestrationV2Run | null }) | null,
+    OrchestratorV2Error
+  >;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -747,6 +759,7 @@ export function threadHasUnfinishedWork(records: {
 }
 
 function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
+  if (Fork.isForkCommand(command)) return command.threadId; // fork: bots, inbox, collab, comma-drafts
   switch (command.type) {
     case "thread.create":
     case "thread.archive":
@@ -1718,6 +1731,8 @@ function conversationProviderThread(
   // A fresh-session schedule that launched the thread sent its first run without freshContext;
   // once another run continued that session, it is the thread's conversation.
   const startedByScheduledFreshRun = (providerThread: OrchestrationV2ProviderThread) =>
+    // fork: bots. On a bot thread, a fresh-session scheduled run is the bot's own conversation, not a side thread.
+    projection.thread.botId == null &&
     projection.runs.some(
       (run) =>
         run.ordinal === providerThread.firstRunOrdinal &&
@@ -1746,7 +1761,10 @@ function conversationProviderThread(
           !startedByScheduledFreshRun(candidate),
       )
       .toSorted((left, right) => (right.lastRunOrdinal ?? 0) - (left.lastRunOrdinal ?? 0))[0] ??
-    active
+    // fork: bots. Never resurrect a pre-boundary session on a bot thread.
+    (projection.thread.botId != null && providerThreadPredatesBoundary(active, boundary)
+      ? undefined
+      : active)
   );
 }
 
@@ -2051,7 +2069,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
       );
       return {
-        ...event,
+        ...Fork.withSender(command, event), // fork: device-sender
         id: eventId,
       } as Event;
     });
@@ -2064,6 +2082,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         yield* Ref.update(events, (existing) => [...existing, withId]);
         return withId;
       });
+
+  // fork: bots
+  const { placeForkBot, routeBotTurn: routeBot } = yield* ForkBotLimits.makeOrchestratorBotRouting(
+    projectionStore,
+    mapDispatchError,
+  );
+  const dispatchForkRecord = Fork.recorder(projectionStore, providerSessions, providerTurnForRun); // fork: inbox, comma-drafts
 
   // Detaching kills background work running inside the provider process.
   // Probe even with an empty roster: Claude's native subagents never reach
@@ -2886,7 +2911,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const queuedMessage = projection.messages.find(
         (candidate) => candidate.id === storedQueuedRun.userMessageId,
       );
-      const modelSelection = queuedRunModelSelection(projection, storedQueuedRun);
+      // fork: bots. A limited run's own work goes first; the rest starts wherever the bot runs now.
+      const bot = yield* placeForkBot(
+        projection,
+        followsCurrentConversation(queuedMessage) ? undefined : storedQueuedRun.modelSelection,
+      );
+      if (bot !== null) {
+        yield* writeSystemEvents(bot.events);
+        projection = { ...projection, thread: bot.thread };
+        if (bot.held) return;
+      }
+      const modelSelection = bot?.limited
+        ? bot.thread.modelSelection
+        : queuedRunModelSelection(projection, storedQueuedRun);
       const queuedRun = {
         ...storedQueuedRun,
         modelSelection,
@@ -2894,6 +2931,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       };
       // A limited provider would fail and consume every waiting message.
       if (
+        bot === null && // fork: bots
         usageLimitHoldsQueue(
           projection,
           queuedRun.providerInstanceId,
@@ -3034,7 +3072,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             }),
         ),
       );
-      const followsCurrent = followsCurrentConversation(queuedMessage);
+      const followsCurrent = bot?.limited === true || followsCurrentConversation(queuedMessage); // fork: bots
       const freshContext = queuedRun.freshContext === true;
       // A scheduled fresh run is a side conversation, so it must not drop the fork's context.
       const supersededForkTransfer =
@@ -3897,7 +3935,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const { messages } = projection;
     const unattended = new Set(
       messages
-        .filter((message) => message.createdBy !== "user" || message.scheduledTaskId !== undefined)
+        .filter(
+          (message) =>
+            message.createdBy !== "user" ||
+            message.scheduledTaskId !== undefined ||
+            Fork.isForkInboxAnswer(message), // fork: inbox
+        )
         .map((message) => message.id),
     );
     const now = yield* DateTime.now;
@@ -4961,6 +5004,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           | "thread.tag.set"
           | "thread.group.set"
           | "thread.tool-overrides.set"
+          | "thread.bot.set" // fork: bots
+          | "thread.bot.report" // fork: bots
+          | "thread.bot.item.snooze" // fork: bots
+          | "thread.bot.inbox" // fork: bots
+          | "thread.owner.set" // fork: bots
+          | "thread.owner.edit" // fork: collab
+          | "thread.bot.reply" // fork: bots
           | "thread.active.reorder"
           | "thread.mark-unread"
           | "thread.metadata.update"
@@ -5252,6 +5302,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           cause: "The thread received another run before settlement.",
         });
       }
+      // fork: bots. Settling a chat with a bot ends the chat; the bot, its session and queue go on.
+      const chatEnd = Fork.settledForkBotChat(thread, yield* DateTime.now);
+      if (chatEnd) {
+        yield* emit(events, command)(chatEnd);
+        return;
+      }
       const queuedMessages = yield* projectionStore
         .getMessagesById(
           command.threadId,
@@ -5345,6 +5401,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
 
     let workspaceChanged = false;
+    if (command.type === "thread.bot.inbox" && command.add !== undefined)
+      yield* refuseMovedThread(command, thread.handoff); // fork: bots
     if (command.type === "thread.workspace.move") {
       yield* refuseMovedThread(command, thread.handoff);
       const reject = (cause: string) =>
@@ -5683,6 +5741,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    // fork: inbox
+    const report =
+      command.type === "thread.bot.report"
+        ? yield* checkedBotReport(command, thread, projectionStore, providerSessions, now).pipe(
+            mapDispatchError(command),
+          )
+        : undefined;
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -5736,6 +5801,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 ? now
                 : restoredUnsettledAt,
             updatedAt: alreadyPinnedActive ? thread.updatedAt : now,
+            ...Fork.reopenedForkBotChat(thread, now), // fork: bots
           };
         }
         case "thread.snooze": {
@@ -5836,6 +5902,32 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               : current.filter((tag) => tag !== command.tag),
           };
         }
+        // fork: bots
+        case "thread.bot.set":
+          return {
+            ...thread,
+            botId: command.botId,
+            botReport: command.botId === thread.botId ? thread.botReport : null,
+            botChatAt: command.botId === thread.botId ? thread.botChatAt : null,
+            ...(command.botId === null ? {} : forkOwnerFields([])),
+          };
+        case "thread.bot.report":
+          return { ...thread, botReport: report };
+        case "thread.bot.item.snooze": // fork: bots
+          return thread.botReport
+            ? { ...thread, botReport: forkBotSnoozeItem(thread.botReport, command, now) }
+            : thread;
+        case "thread.bot.inbox": // fork: bots
+          return { ...thread, botInbox: forkBotInbox(thread.botInbox, command, now) };
+        case "thread.owner.set": // fork: bots
+          return {
+            ...thread,
+            ...forkOwnerFields(command.ownerBotThreadId === null ? [] : [command.ownerBotThreadId]),
+          };
+        case "thread.owner.edit": // fork: collab
+          return thread.botId ? thread : { ...thread, ...editForkOwners(thread, command) };
+        case "thread.bot.reply": // fork: bots
+          return { ...thread, botReply: command.reply };
         case "thread.mark-unread": {
           // Retire the wake before rewinding the visit, preserving its settlement timer.
           const snoozeExpired =
@@ -6368,6 +6460,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return "thread.tags-updated" as const;
         case "thread.tool-overrides.set":
           return "thread.tool-overrides-updated" as const;
+        case "thread.bot.set": // fork: bots
+        case "thread.bot.report": // fork: bots
+        case "thread.bot.item.snooze": // fork: bots
+        case "thread.bot.inbox": // fork: bots
+        case "thread.owner.set": // fork: bots
+        case "thread.owner.edit": // fork: collab
+        case "thread.bot.reply": // fork: bots
+          return "thread.bot-set" as const;
         case "thread.mark-unread":
           return "thread.marked-unread" as const;
         case "thread.workspace.move":
@@ -6785,7 +6885,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     // The thread always lands in the project root, so the move must not change its cwd.
     const cwd = thread.worktreePath ?? Option.getOrUndefined(current)?.workspaceRoot;
-    if (cwd !== target.value.workspaceRoot) {
+    // fork: thread-project-move. Keeping the thread's own folder also keeps its cwd.
+    const keepFolder =
+      command.keepWorktreePath === true &&
+      thread.worktreePath !== null &&
+      cwd !== target.value.workspaceRoot;
+    if (cwd !== target.value.workspaceRoot && !keepFolder) {
       return yield* reject(`does not work in ${target.value.workspaceRoot}.`);
     }
     const now = yield* DateTime.now;
@@ -6797,7 +6902,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       threadId: command.threadId,
       providerInstanceId: thread.providerInstanceId,
       occurredAt: now,
-      payload: { ...thread, projectId: command.projectId, worktreePath: null, updatedAt: now },
+      payload: {
+        ...thread,
+        projectId: command.projectId,
+        worktreePath: keepFolder ? thread.worktreePath : null, // fork: thread-project-move
+        updatedAt: now,
+      },
     });
   });
 
@@ -6974,6 +7084,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // source joins a new one with it. A side chat does not. The source's lock is held here.
     const groupsFork =
       command.sideChat !== true &&
+      sourceProjection.thread.botId == null && // fork: bots
       (yield* serverSettings.getSettings.pipe(Effect.orDie)).threadGroupsEnabled;
     const sourceGroup = sourceProjection.thread.group ?? undefined;
     const madeGroup =
@@ -8238,6 +8349,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       return;
     }
+    // fork: bots. Decide where a bot's work goes before anything reads the thread's model.
+    const b = yield* routeBot(projection, command, emit(events, command));
+    if (b.aborted) return;
+    ({ projection, command } = b);
+    const botHeld = b.held;
     const activeProviderInstanceId = projection.providerThreads.find(
       (candidate) => candidate.id === projection.thread.activeProviderThreadId,
     )?.providerInstanceId;
@@ -8276,6 +8392,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const recovery = projection.thread.limitRecovery;
       const now = yield* DateTime.now;
       if (
+        (yield* Fork.forkParentAbandonedSubagent(projection.thread, projectionStore)) || // fork: live-turn-guard
         run?.id !== command.usageLimitContinuationOfRunId ||
         failure?.class !== "usage_limit" ||
         threadShellFromProjection(projection).lastErrorClass !== "usage_limit" ||
@@ -8474,6 +8591,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       projection = applyToProjection(projection, event);
     }
+    // fork: bots. Typing to a bot moves it into the user's threads.
+    const chatStart = Fork.startedForkBotChat(command, projection.thread, yield* DateTime.now);
+    if (chatStart)
+      projection = applyToProjection(projection, yield* emit(events, command)(chatStart));
     const userMessages = projection.messages.filter((message) => message.role === "user");
     // The recent runs can hold only a `/compact` while an older prompt
     // exists, so when every loaded prompt is one, every user message is checked.
@@ -9036,7 +9157,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       command.steerFollowUpOfRunId === undefined
         ? undefined
         : projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
-    const queueBehindRun = activeRun ?? worktreeMissingRun ?? steerFollowUpSource;
+    const queueBehindRun =
+      activeRun ??
+      worktreeMissingRun ??
+      steerFollowUpSource ??
+      (botHeld ? (latestRun ?? undefined) : undefined); // fork: bots
     const pendingMergeBackTransfers = pendingMergeBackTransfersForThread(projection);
     const startsOrQueuesRun =
       dispatchMode.type === "defer_start" ||
@@ -11168,6 +11293,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }),
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
+        // fork: cross-project-delegate
+        ...(command.projectId !== undefined &&
+        command.projectId !== parentProjection.thread.projectId
+          ? { projectId: command.projectId, branch: null, worktreePath: null }
+          : {}),
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
       };
       const task: OrchestrationV2Subagent = {
@@ -13065,6 +13195,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         );
       }
 
+      // fork: inbox
+      const inbox = yield* Fork.readInboxAnswer(
+        command,
+        context.item,
+        runtimeRequest.responseCapability.type === "message",
+      ).pipe(mapDispatchError(command));
+      if (inbox.answers) answers = inbox.answers;
       const approvalTurnItem = context.item;
       if (
         command.decision === "acceptAlways" &&
@@ -13149,7 +13286,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "Answer each question before sending.",
           });
         }
-        for (const question of approvalTurnItem.questions) {
+        // fork: inbox
+        for (const question of inbox.labelled(approvalTurnItem.questions)) {
           const answer = answers?.[question.id];
           if (
             question.multiSelect === true &&
@@ -13340,6 +13478,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           occurredAt: now,
           payload: {
             ...approvalTurnItem,
+            ...inbox.recorded, // fork: inbox
             ...(approvalTurnItem.type === "user_input_request" && answers !== undefined
               ? {
                   questionAnswer: {
@@ -13407,6 +13546,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           creationSource: "server" as const,
           ...(answerModel === undefined ? {} : { modelSelection: answerModel }),
           dispatchMode,
+          ...(command.createdBy ? { createdBy: command.createdBy } : {}), // fork: inbox. Preserve verified system completions.
         };
         yield* dispatchMessage(answer, events, effects);
         return yield* recordSubagentFollowup(answer, events).pipe(mapDispatchError(answer));
@@ -13537,6 +13677,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandId: command.commandId,
           threadId: command.threadId,
           requestId: command.requestId,
+          forkRevision: command.forkRevision, // fork: inbox
           decision: "cancel",
         },
         events,
@@ -13666,7 +13807,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: queuedRootNode.id,
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: { ...queuedRun, queuePosition: 1 },
+        payload: { ...queuedRun, queuePosition: 1, queueHeld: false }, // fork: live-turn-guard
       });
       const stops =
         isLiveRun(target) && !(yield* stopReachedRun(command, command.threadId, target.id));
@@ -13734,7 +13875,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         queuedRunsInDeliveryOrder(projection).find(
           (run) => !isAutomaticCompletionRun(projection, run),
         )?.id === queuedRun.id;
-      if (!stops && alreadyFirst) {
+      if (!stops && alreadyFirst && queuedRun.queueHeld !== true) {
+        // fork: live-turn-guard
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -13750,7 +13892,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         nodeId: queuedRootNode.id,
         providerInstanceId: queuedRun.providerInstanceId,
         occurredAt: now,
-        payload: { ...queuedRun, queuePosition: 1 },
+        payload: { ...queuedRun, queuePosition: 1, queueHeld: false }, // fork: live-turn-guard
       });
       return yield* stopRunForQueuedCommand({
         command,
@@ -13845,7 +13987,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
     yield* dispatchSteerIntoRun({
-      command,
+      command: Fork.sentBy(command, queuedMessage), // fork: device-sender
       events,
       effects,
       projection,
@@ -18327,6 +18469,13 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.tag.set":
       case "thread.group.set":
       case "thread.tool-overrides.set":
+      case "thread.bot.set": // fork: bots
+      case "thread.bot.report": // fork: bots
+      case "thread.bot.item.snooze": // fork: bots
+      case "thread.bot.inbox": // fork: bots
+      case "thread.owner.set": // fork: bots
+      case "thread.owner.edit": // fork: collab
+      case "thread.bot.reply": // fork: bots
       case "thread.mark-unread":
       case "thread.pull-request.link":
       case "thread.pull-request.unlink":
@@ -18378,13 +18527,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "message.dispatch": {
         const thread = yield* refuseNativeSubagentMessage(command);
         yield* refuseMovedThread(command, thread.handoff);
+        // fork: inbox. The item and the message about it change in one commit.
+        const { talk, changes } = yield* Fork.messageChanges(command, thread, projectionStore).pipe(
+          mapDispatchError(command),
+        );
+        for (const event of changes) yield* emit(events, command)(event);
         const guestSend =
           command.guestMessageId === undefined
             ? undefined
             : yield* emitGuestMessageSent(command, command.guestMessageId, thread, events);
         const dispatched =
           guestSend === undefined
-            ? withoutGuestAttribution(command)
+            ? withoutGuestAttribution(talk ? { ...command, text: talk.text } : command) // fork: inbox
             : {
                 ...command,
                 text: guestSend.text,
@@ -18411,6 +18565,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         break;
       case "runtime-request.respond":
         yield* dispatchRuntimeRequestRespond(command, events, effects);
+        break;
+      case "thread.user-input.snooze": // fork: inbox
+      case "fork.inbox.act": // fork: inbox
+      case "fork.inbox.record": // fork: inbox
+      case "comma_draft.record": // fork: comma-drafts
+        yield* dispatchForkRecord(command, emit(events, command), mapDispatchError(command));
         break;
       case "thread.user-input.dismiss":
         yield* dispatchThreadUserInputDismiss(command, events, effects);
@@ -18819,6 +18979,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           pendingRestartStop !== undefined ||
           isUnobservedAcknowledgement(command) ||
           command.type === "thread.background-work.settle" ||
+          // fork: inbox. A reordered retry may contain only existing requests.
+          (command.type === "fork.inbox.record" &&
+            command.change.type === "ask" &&
+            !!command.change.clientRequestId) ||
+          // fork: inbox. Another device already asked the item or read the update.
+          command.type === "fork.inbox.act" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
@@ -19141,6 +19307,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       yield* ensureLaunchWorktree(command);
     }
+    // fork: inbox. A reported item is asked before it is answered.
+    const promotion = Fork.inboxPromotion(command);
+    if (promotion)
+      yield* threadDispatch.withLock(promotion.threadId, dispatchWithReceiptEffect(promotion));
     const dispatch = threadDispatch.withLock(
       commandThreadId(command),
       dispatchWithReceiptEffect(command),
@@ -19873,6 +20043,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    // fork: bots. The retry reactor calls this once a limit may have lifted.
+    resumeForkBot: ForkBotLimits.resumer(
+      threadDispatch,
+      { placeForkBot, readCommandProjection, writeSystemEvents, startNextQueuedRun },
+      (threadId, cause) => new OrchestratorProjectionError({ threadId, cause }),
+    ),
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

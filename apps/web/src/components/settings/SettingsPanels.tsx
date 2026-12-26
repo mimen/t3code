@@ -44,6 +44,7 @@ import * as Equal from "effect/Equal";
 import * as Schema from "effect/Schema";
 import { APP_VERSION, HOSTED_APP_CHANNEL, HOSTED_APP_CHANNEL_LABEL } from "../../branding";
 import { AboutVersionTitle } from "./AboutVersionTitle";
+import { SproutAbout } from "./SproutAbout"; // fork: branding
 import { CliCommandSettingsRow } from "./CliCommandSettingsRow";
 import { MobileAppSettingsRow } from "./MobileAppSettingsRow";
 import {
@@ -74,6 +75,7 @@ import { useOptionalSettingsScope, useSettingsScope } from "./SettingsScopeConte
 import { localSidebarRowLayoutSetAt } from "../../hooks/useDefaultTheme";
 import { scopedIdleCompaction } from "./scopedSettings";
 import { ProjectDefaultsSettings } from "./ProjectDefaultsSettings";
+import { ForkTextGenerationFallbacksRow } from "./ForkTextGenerationFallbacks"; // fork: text-generation-fallbacks
 import { ThreadTitleInstructionsSettings } from "./ThreadTitleInstructionsSettings";
 import { SnoozePresetsRow, sameSnoozePresets } from "./SnoozePresetsSettings";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
@@ -516,7 +518,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
-      ? [gt`Environment identification`]
+      ? [gt`Sidebar header`] // fork: branding
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt`Language`] : []),
     ...(settings.usageLimitsShowUsed ? [gt`Show usage consumed`] : []),
@@ -2402,6 +2404,7 @@ export function ThreadsSettingsPanel() {
             )
           }
         />
+        <ForkTextGenerationFallbacksRow /> {/* fork: text-generation-fallbacks */}
         <PromptSuggestionsRow />
         <AdvancedSettings
           targetIds={[setting("thread-title-instructions").id, setting("response-streaming").id]}
@@ -2617,6 +2620,7 @@ export function AboutSettingsPanel() {
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>
+        <SproutAbout />
         {primaryPolicy ? (
           <SettingsRow
             title={gt`Organization`}

@@ -18,7 +18,8 @@ import { ContextChip, ContextChipLabel } from "./ContextChip";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { ThreadChipHoverCard } from "./ThreadChipHoverCard";
 import { ThreadHoverCardPopup } from "./ThreadHoverCard";
-import { Tooltip, TooltipTrigger } from "./ui/tooltip";
+import { Tooltip } from "./ui/tooltip";
+import { ForkThreadChipTrigger } from "./ForkComposerBot"; // fork: bots
 
 const selectShellTitle = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.title.trim();
@@ -30,6 +31,7 @@ export function ThreadContextChip(props: {
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
+  composer?: boolean; // fork: bots
 }) {
   const gt = useGT();
   const { environmentId, threadId } = props.record;
@@ -53,7 +55,8 @@ export function ThreadContextChip(props: {
   const view = useOwnerWindow();
   return (
     <Tooltip>
-      <TooltipTrigger
+      <ForkThreadChipTrigger
+        chip={{ environmentId, threadId, title, composer: props.composer }} // fork: bots
         render={
           <ContextChip
             kind="thread"

@@ -4,6 +4,7 @@ import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
 
 import baseConfig from "../../vite.config.ts";
+import { serverBrand } from "../../scripts/fork/serverBrand.ts"; // fork: branding
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
 import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-version.ts";
 import rootPackageJson from "../../package.json" with { type: "json" };
@@ -90,6 +91,7 @@ export default mergeConfig(
     },
     pack: {
       plugins: [
+        serverBrand, // fork: branding
         {
           // Every server module reads its version from this manifest import.
           name: "t3code:build-version",

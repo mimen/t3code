@@ -590,11 +590,11 @@ describe("buildThreadListItems settled paging", () => {
     const first = page(3);
     expect(first.ids).toEqual(["g-new", "a", "b"]);
     expect(first.layout.hiddenSettledCount).toBe(40);
-    expect(first.layout.groupHeadings?.[0]?.heading).toMatchObject({ count: 1, partial: true });
-    // Show more adds threads in settled order; members gather under the one heading.
-    expect(page(5).ids).toEqual(["g-new", "g-39", "g-38", "a", "b"]);
-    // The open thread stays listed with its group when it is below the page.
-    expect(page(3, "g-0").ids).toEqual(["g-new", "g-0", "a", "b"]);
+    // fork: flat-settled. A saved group toggle must not affect paging or route reveal.
+    expect(first.layout.groupHeadings).toEqual([]);
+    expect(first.layout.items[0]?.thread.group).toEqual(group);
+    expect(page(5).ids).toEqual(["g-new", "a", "b", "g-39", "g-38"]);
+    expect(page(3, "g-0").ids).toEqual(["g-new", "a", "b", "g-0"]);
   });
 
   it("lists only loaded settled rows and counts the threads the shell left out", () => {

@@ -164,6 +164,12 @@ import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlTo
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
+import { withOneShotContext } from "@t3tools/shared/forkOneShot"; // fork: one-shot
+import { forkBotInboxSend } from "./forkBotInbox.ts"; // fork: bots
+import { forkCommaDraftText, withoutItemCalendar } from "./forkItemText.ts"; // fork: comma-drafts, inbox
+import { requireGateScriptAccess } from "./forkGateScriptAccess.ts"; // fork: scheduled-task-gate-script
+import { forkThreadLists } from "./forkThreadOwners.ts"; // fork: bots
+import { forkDelegateParent } from "./forkDelegateParent.ts"; // fork: cross-project-delegate
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -336,6 +342,8 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     enabled: task.enabled,
     projectId: task.projectId,
     boundThreadId: task.threadId,
+    modelSelection: task.modelSelection, // fork: scheduled-task-model
+    ...(task.gateScript === undefined ? {} : { gateScript: task.gateScript }), // fork: scheduled-task-gate-script
     freshSession: scheduledTaskThreadMode(task) === "fresh_session",
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
@@ -1128,6 +1136,8 @@ function listItemFromShell(
     model: shell.modelSelection.model,
     runtimeMode: shell.runtimeMode,
     interactionMode: shell.interactionMode,
+    ...(shell.ownerBotThreadId ? { ownerBotThreadId: shell.ownerBotThreadId } : {}), // fork: bots
+    ...(shell.coOwnerBotThreadIds ? { coOwnerBotThreadIds: shell.coOwnerBotThreadIds } : {}), // fork: collab
     linkedPullRequest: shell.linkedPullRequest ?? null,
     ...threadPullRequests(shell.pullRequests),
     ...threadSettlement(shell),
@@ -1376,6 +1386,8 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
       return `Asked the user for ${item.label}: ${item.secretStatus}.`;
     case "feedback_request":
       return `Asked the user to approve a ${item.preview.kind} report about ${item.preview.subject} for the T3 team: ${item.feedbackStatus}.`;
+    case "comma_draft": // fork: comma-drafts
+      return forkCommaDraftText(item);
     case "handoff_request":
       return `Asked the user to move this thread${item.label === undefined ? "" : ` to ${item.label}`}: ${
         item.failure === undefined
@@ -1419,7 +1431,7 @@ function timelineItem(input: {
   readonly textOffset?: number;
   readonly messagesByThreadId: ReadonlyMap<ThreadId, OrchestrationV2ThreadProjection["messages"]>;
 }): OrchestratorMcpThreadTimelineItem {
-  const itemText = turnItemText(input.row.item);
+  const itemText = turnItemText(withoutItemCalendar(input.row.item)); // fork: inbox
   const text = itemText === null ? null : withoutWebhookUrlToken(itemText);
   const offset = textPageStart(text, input.textOffset ?? 0);
   const end = textPageEnd(text, offset, input.maxChars);
@@ -1532,6 +1544,7 @@ const make = Effect.gen(function* () {
   const observe = yield* HistoryReads.HistoryReads;
   const random = yield* SecureRandom.SecureRandom;
   const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+  const forkThreadsOf = forkThreadLists(threadManagement); // fork: bots
   const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const providerAdapters = yield* ProviderAdapterRegistry.ProviderAdapterRegistryV2;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
@@ -2698,6 +2711,8 @@ const make = Effect.gen(function* () {
   return OrchestratorMcpService.of({
     scheduleTask: Effect.fn("OrchestratorMcpService.scheduleTask")(function* (scope, input) {
       const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+      // fork: scheduled-task-gate-script
+      if (input.gateScript != null) yield* requireGateScriptAccess(scope, limits);
       const projectId = yield* resolveProjectTarget(parent, input.projectId);
       yield* assertLiveCallerForOtherProject(scope, parent, projectId);
       const project = yield* requireProject(projectId);
@@ -2713,7 +2728,9 @@ const make = Effect.gen(function* () {
         );
       }
       const modelSelection =
-        parent?.thread.modelSelection ?? (yield* projectDefaultModelSelection(project));
+        input.modelSelection ?? // fork: scheduled-task-model
+        parent?.thread.modelSelection ??
+        (yield* projectDefaultModelSelection(project));
       const derivedTitle = promptTitle(input.prompt);
       const title =
         firstLineTitle(input.title) ?? (derivedTitle.length > 0 ? derivedTitle : "Scheduled task");
@@ -2741,6 +2758,7 @@ const make = Effect.gen(function* () {
             : "new_thread",
         workspaceStrategy: yield* scheduledTaskWorkspaceStrategy(bindToCurrentThread, projectId),
         modelSelection,
+        ...(input.gateScript === undefined ? {} : { gateScript: input.gateScript }), // fork: scheduled-task-gate-script
         runtimeMode: limits.runtimeMode,
         interactionMode: limits.interactionMode,
         ...(input.sendMode === undefined ? {} : { sendMode: input.sendMode }),
@@ -2801,6 +2819,8 @@ const make = Effect.gen(function* () {
     updateScheduledTask: Effect.fn("OrchestratorMcpService.updateScheduledTask")(
       function* (scope, input) {
         const { parent, limits } = yield* loadCaller(scope, ["runs"]);
+        // fork: scheduled-task-gate-script
+        if (input.gateScript !== undefined) yield* requireGateScriptAccess(scope, limits);
         const existing = yield* loadScheduledTask(input.scheduledTaskId, limits);
         yield* assertLiveCallerForOtherProject(scope, parent, existing.projectId);
         if (
@@ -2865,6 +2885,8 @@ const make = Effect.gen(function* () {
           runtimeMode: existing.runtimeMode,
           interactionMode: existing.interactionMode,
           createdBy: existing.createdBy,
+          ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}), // fork: scheduled-task-model
+          ...(input.gateScript === undefined ? {} : { gateScript: input.gateScript }), // fork: scheduled-task-gate-script
           creationSource: existing.creationSource,
         };
         const { task } = yield* scheduledTasks
@@ -3280,7 +3302,9 @@ const make = Effect.gen(function* () {
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
           : readTask(scope, taskId, false, true);
       }
-      const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
+      const { scope, parent: caller } = yield* loadThreadCaller(callerScope, "delegate_task");
+      // fork: cross-project-delegate. A task for another project starts from that project's root.
+      const parent = yield* forkDelegateParent(caller, input.target?.projectId, requireProject);
       if (
         input.target?.projectId !== undefined &&
         input.target.projectId !== parent.thread.projectId
@@ -3312,7 +3336,7 @@ const make = Effect.gen(function* () {
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
       const target = yield* resolveTargetRechecking({
-        parent,
+        parent: caller, // fork: cross-project-delegate
         target: input.target,
         providers,
         cwd: yield* parentWorkspaceCwd(parent),
@@ -3420,6 +3444,7 @@ const make = Effect.gen(function* () {
               modelSelection: target.modelSelection,
               runtimeMode,
               interactionMode,
+              ...(parent === caller ? {} : { projectId: parent.thread.projectId }), // fork: cross-project-delegate
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
@@ -3775,6 +3800,8 @@ const make = Effect.gen(function* () {
                       }),
                       text: request.prompt,
                       attachments: [],
+                      // fork: one-shot
+                      ...(request.settleWhenDone ? { context: withOneShotContext(undefined) } : {}),
                     };
               const created = yield* threadManagement
                 .dispatch({
@@ -3930,6 +3957,7 @@ const make = Effect.gen(function* () {
       if (!input.allProjects && input.projectId !== undefined) {
         yield* requireProject(input.projectId);
       }
+      const threadManagement = yield* forkThreadsOf(input.ownerBotThreadId); // fork: bots
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
       // An empty list is no filter: clients that fill every optional field send `[]`.
@@ -4162,6 +4190,17 @@ const make = Effect.gen(function* () {
         requestKey: key,
         operation: "thread-send",
       });
+      // fork: bots
+      if (mode === "inbox") {
+        return yield* forkBotInboxSend(threadManagement, {
+          target: target.thread,
+          senderThreadId: parent?.thread.id,
+          commandId: stableCommandId({ scope, requestKey: key, operation: "thread-send" }),
+          messageId,
+          text: input.message,
+          link: threadLinkFor(scope, input.threadId, target.thread.title),
+        });
+      }
       const result = yield* threadManagement
         .sendToThread({
           projectId: target.thread.projectId,

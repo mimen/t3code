@@ -496,6 +496,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
               sessionId: AuthSessionId.make(`wire-bench-${input.mode}`),
               subject: input.sessionSubject,
               method: "bearer-access-token",
+              client: { deviceType: "unknown" }, // fork: device-sender
               scopes: [...AuthEnvironmentScope.literals],
             }),
           ),

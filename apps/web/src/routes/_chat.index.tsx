@@ -27,6 +27,7 @@ import {
   useEnvironments,
   usePrimaryEnvironment,
 } from "../state/environments";
+import { useForkOpenLaunchBot } from "../state/forkBots";
 import { expectsPrimaryEnvironment, useEnvironmentShellHasSnapshot } from "../state/shell";
 
 const PRIMARY_STARTUP_TIMEOUT_MS = 5_000;
@@ -56,6 +57,7 @@ function IndexDraftLanding() {
   const isStillOnIndex = useEffectEvent(() => router.state.location.pathname === "/");
   const startedAttemptRef = useRef<number | null>(null);
   const [startState, setStartState] = useState({ failed: false, retryRequest: 0 });
+  const openingLaunchBot = useForkOpenLaunchBot(threads, bootstrapped); // fork: bots
 
   // A linked machine's cache can beat primary discovery. Bound the wait in case
   // discovery fails before the primary even has a connection state.
@@ -88,7 +90,12 @@ function IndexDraftLanding() {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts a draft thread in the most recent project and navigates to it while still on the index
   useEffect(() => {
     // Starting a draft after the user has left would replace the page they picked.
-    if (mostRecentProject === null || startedAttemptRef.current === attempt || !isStillOnIndex()) {
+    if (
+      openingLaunchBot || // fork: bots
+      mostRecentProject === null ||
+      startedAttemptRef.current === attempt ||
+      !isStillOnIndex()
+    ) {
       return;
     }
     const projectRef = scopeProjectRef(mostRecentProject.environmentId, mostRecentProject.id);
@@ -105,7 +112,7 @@ function IndexDraftLanding() {
       .catch(() => {
         setStartState((state) => ({ ...state, failed: true }));
       });
-  }, [attempt, handleNewThread, mostRecentProject]);
+  }, [attempt, handleNewThread, mostRecentProject, openingLaunchBot]);
 
   if (mostRecentProject !== null) {
     return startState.failed ? (

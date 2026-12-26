@@ -46,7 +46,7 @@ import ThreadSidebar from "./Sidebar";
 import { SidebarBrandWidthProbe } from "./sidebar/SidebarChrome";
 import { isAppModalPage } from "./sidebar/mainAppLocation";
 import type { SidebarRouteReveal } from "./sidebar/routeReveal";
-import { useSidebarStageBackdropVariant } from "./SidebarStageBackdrop";
+import { sproutLandscapeVariant } from "./SproutLandscape"; // fork: branding
 import {
   clampThreadSidebarWidth,
   resolveInitialThreadSidebarWidth,
@@ -327,7 +327,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
   const environmentIdentificationMode = useEnvironmentIdentificationMode();
-  const stageBackdropVariant = useSidebarStageBackdropVariant(environmentIdentificationMode);
+  const stageBackdropVariant = sproutLandscapeVariant(environmentIdentificationMode); // fork: branding
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });

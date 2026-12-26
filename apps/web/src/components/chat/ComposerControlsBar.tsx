@@ -2,6 +2,7 @@ import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import { type AppModelOption } from "../../modelSelection";
+import { ForkOneShotToggle } from "./ForkOneShotToggle"; // fork: one-shot
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
@@ -185,6 +186,12 @@ export function ComposerControlsBar(props: {
         },
       ]
     : [];
+  // fork: one-shot, first so the tail-first overflow never hides it
+  if (routeKind === "draft" && draftId)
+    restingBlockDefs.unshift({
+      id: "one-shot",
+      content: <ForkOneShotToggle draftId={draftId} size={controlSize} />,
+    });
   // Its own element, so typing (which rebuilds the controls around it) leaves it cached.
   const composerModelPicker = (
     <ComposerModelPicker

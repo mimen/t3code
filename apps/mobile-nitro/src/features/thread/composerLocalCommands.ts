@@ -1,3 +1,4 @@
+import { openFormsAtom } from "../../state/forkOpenForms.ts"; // fork: inbox
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -7,6 +8,7 @@ import {
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { threadTakesListActions } from "@t3tools/client-runtime/state/thread-list";
 import { deriveThreadTitleSeed } from "@t3tools/client-runtime/operations";
 import {
   type CodexFeedbackSubmission,
@@ -17,6 +19,7 @@ import {
   sideChatHasStarted,
 } from "@t3tools/client-runtime/unconfirmed-side-chat-fork";
 import {
+  AuthOrchestrationOperateScope,
   type ChatAttachment,
   CommandId,
   MessageId,
@@ -34,8 +37,10 @@ import { msg } from "gt-i18n";
 
 import { useThreadPicks } from "../modelPicker/ModelPicker.tsx";
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
+import { settleThread } from "../home/threadListActions.ts"; // fork: settle-command
 import { randomUUID, t3Platform } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
+import { useEnvironmentScope } from "../../state/server.ts";
 import { useQueuedRunEdit } from "../../state/threadRun.ts";
 import {
   environmentThreadDetails,
@@ -71,6 +76,16 @@ export function useComposerLocalCommands(
   );
   // Saving a queued message's edit keeps `/clear` and `/usage-limits` as its text.
   const editingQueuedMessage = useQueuedRunEdit(hasThread ? threadRef : null) !== null;
+  // fork: settle-command. An approval or a form owns the composer.
+  const pending = useAtomValue(
+    hasThread ? openFormsAtom(environmentThreadDetails.pendingRequestsAtom(threadRef)) : NO_SHELL,
+  );
+  const canOperate = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
+  const canSettle =
+    canOperate &&
+    !editingQueuedMessage &&
+    !pending?.approvals.length &&
+    !pending?.userInputs.length;
   const config = picks.config;
   const provider =
     config?.providers.find((candidate) => candidate.instanceId === picks.selection?.instanceId) ??
@@ -93,6 +108,11 @@ export function useComposerLocalCommands(
     provider,
     modelSelection: picks.selection,
     runtimeMode: picks.runtimeMode,
+    // fork: settle-command
+    settleThread:
+      canSettle && shell !== null && threadTakesListActions(shell)
+        ? () => void settleThread(shell)
+        : undefined,
     sideChatUnavailableReason,
     offersFreshSession:
       hasThread &&

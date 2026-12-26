@@ -23,6 +23,7 @@ import {
   antigravityUserSkillDirectories,
   resolveAntigravityUserHome,
 } from "./Drivers/AntigravitySkills.ts";
+import { isStrippedAntigravityCredentialEnvKey } from "./forkAntigravityEnvStrip.ts"; // fork: antigravity-env-strip
 
 export const ANTIGRAVITY_AUTH_STDOUT_PREFIX =
   "Open the following link to authenticate the ACP server: ";
@@ -206,7 +207,11 @@ function antigravityEnvironment(
   const environment: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(baseEnv)) {
     // Windows treats environment keys as case-insensitive. Remove aliases too.
-    if (!removedEnvironmentKeys.has(key.toUpperCase())) environment[key] = value;
+    const upper = key.toUpperCase();
+    // fork: antigravity-env-strip. Drop ambient credential env vars before spawning agy.
+    if (!removedEnvironmentKeys.has(upper) && !isStrippedAntigravityCredentialEnvKey(upper)) {
+      environment[key] = value;
+    }
   }
   // Put the GCP pair in settings.json because GOOGLE_API_KEY takes precedence in the environment.
   const credential =

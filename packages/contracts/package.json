@@ -11,6 +11,22 @@
       "types": "./src/index.ts",
       "import": "./src/index.ts"
     },
+    "./forkBotQuestions": "./src/forkBotQuestions.ts",
+    "./forkBots": "./src/forkBots.ts",
+    "./forkToday": "./src/forkToday.ts",
+    "./forkBriefings": "./src/forkBriefings.ts",
+    "./forkCalendar": "./src/forkCalendar.ts",
+    "./forkCollab": "./src/forkCollab.ts",
+    "./forkCommaDrafts": "./src/forkCommaDrafts.ts",
+    "./forkFleetSearch": "./src/forkFleetSearch.ts",
+    "./forkInbox": "./src/forkInbox.ts",
+    "./forkInboxFacts": "./src/forkInboxFacts.ts",
+    "./forkInboxList": "./src/forkInboxList.ts",
+    "./forkInboxPullRequest": "./src/forkInboxPullRequest.ts",
+    "./forkInboxTalk": "./src/forkInboxTalk.ts",
+    "./forkMessageSender": "./src/forkMessageSender.ts",
+    "./forkPreparedAction": "./src/forkPreparedAction.ts",
+    "./forkTextGeneration": "./src/forkTextGeneration.ts",
     "./settings": {
       "types": "./src/settings.ts",
       "import": "./src/settings.ts"

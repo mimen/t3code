@@ -92,11 +92,12 @@ export const make = Effect.gen(function* () {
   const configure = Effect.gen(function* () {
     const commitHash = yield* resolveAboutCommitHash;
     // Electron strips spaces but keeps parentheses in its User-Agent token, breaking Turnstile in preview sessions.
-    yield* electronApp.setName(
-      `${environment.branding.baseName} ${environment.branding.stageLabel}`,
-    );
+    // fork: branding. The fork ships nightly versions under its plain product name.
+    yield* electronApp.setName(environment.displayName.replace(/ \((\w+)\)$/, " $1"));
     yield* electronApp.setAboutPanelOptions({
       applicationName: environment.displayName,
+      copyright:
+        "An unofficial fork of T3 Code. SproutCode is independent of T3 Tools, Inc., which does not endorse or maintain this app.",
       applicationVersion: environment.appVersion,
       version: Option.getOrElse(commitHash, () => "unknown"),
     });

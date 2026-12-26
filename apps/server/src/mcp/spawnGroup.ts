@@ -125,7 +125,7 @@ const groupInBatch = Effect.fnUntraced(function* <E, R>(
     Effect.orElseSucceed(() => undefined),
   );
   const parent = yield* threads.getThreadShell(parentId).pipe(Effect.orElseSucceed(() => null));
-  if (parent === null) return;
+  if (parent === null || parent.botId != null) return; // fork: bots
   const made = parent.group ? undefined : newGroupFor(parent);
   let group = parent.group ?? made;
   if (group === undefined) return;

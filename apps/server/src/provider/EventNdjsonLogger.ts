@@ -24,6 +24,7 @@ import {
   ATTACHMENT_ID_THREAD_SEGMENT_MAX_CHARS,
   toSafeThreadAttachmentSegment,
 } from "../attachmentStore.ts";
+import { withoutCalendarInput } from "../orchestration-v2/ForkInboxCalendar.ts"; // fork: inbox
 import type * as ResourceAttribution from "../resourceTelemetry/ResourceAttribution.ts";
 
 const MEBIBYTE = 1024 * 1024;
@@ -818,6 +819,10 @@ export const makeEventNdjsonLogStore = Effect.fnUntraced(function* (
     const write = Effect.fnUntraced(function* (event: unknown, threadId: ThreadId | null) {
       if (!shouldPersistProviderEvent(stream, event)) return;
       let payload = yield* serializeEvent(boundProviderEventForLogging(event));
+      if (payload === undefined) return;
+      // fork: inbox. A calendar a bot asked with is private.
+      if (payload.includes("calendar") && payload.includes("offers"))
+        payload = yield* serializeEvent(withoutCalendarInput(boundProviderEventForLogging(event)));
       if (payload === undefined) return;
       // Escaping can expand strings beyond their input size.
       if (Buffer.byteLength(payload) > MAX_RECORD_CHARACTERS) {

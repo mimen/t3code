@@ -1,3 +1,4 @@
+import { installForkInbox } from "./state/forkInboxList.ts"; // fork: inbox
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
@@ -168,6 +169,7 @@ export function App() {
     const stopShortcuts = installAppShortcuts();
     const stopIntents = installAppIntents();
     const stopShares = installIncomingShareRuntime();
+    const stopForkInbox = installForkInbox(); // fork: inbox
     const stopSplitSync = subscribeTabSplitLayout(syncComposeTabVisibility);
     const stopAgentRowLayout = installAgentThreadRowLayout();
     return () => {
@@ -176,6 +178,7 @@ export function App() {
       stopIntents();
       stopShares();
       stopSplitSync();
+      stopForkInbox(); // fork: inbox
     };
   }, []);
 

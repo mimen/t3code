@@ -38,6 +38,7 @@ export function UsageLimitRecoveryCard(props: {
   readonly thread: EnvironmentThreadShell;
   readonly environmentId: EnvironmentId;
 }) {
+  if (props.thread.botId) return null; // fork: bots. The server moves or holds a bot's work itself.
   if (props.thread.runtime?.status !== "failed" || !props.thread.latestRun?.runId) return null;
   return <UsageLimitRecoveryCardContent {...props} />;
 }

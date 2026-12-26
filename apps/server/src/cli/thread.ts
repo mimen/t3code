@@ -41,6 +41,11 @@ import * as ProcessRunner from "../processRunner.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
+import {
+  forkExplicitSendMode,
+  forkSendDeliveryLabel,
+  forkSendModeFlag,
+} from "./forkThreadSendMode.ts"; // fork: cli-send-mode
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -1210,6 +1215,7 @@ const threadSendCommand = Command.make("send", {
   ...projectLocationFlags,
   thread: threadArgument,
   message: messageArgument,
+  mode: forkSendModeFlag, // fork: cli-send-mode
   outputSchema: outputSchemaFlag,
   wait: waitFlag,
   json: jsonFlag,
@@ -1222,12 +1228,17 @@ const threadSendCommand = Command.make("send", {
       const threadId = yield* decodeThreadId(flags.thread);
       const message = yield* readMessageArgument(flags.message);
       const output = yield* readOutputSchema(flags.outputSchema);
+      const explicitMode = forkExplicitSendMode(flags.mode); // fork: cli-send-mode
       yield* withThreadTools(
         flags,
         Effect.fn("cli.thread.send")(function* (tools) {
           // Work already running when this is sent is not this message's to wait for.
           const followWakes = flags.wait ? yield* threadIsIdle(tools, threadId) : false;
-          const requestId = yield* answerPendingQuestion(tools, threadId, message);
+          // fork: cli-send-mode. Skip answering pending questions when the caller passes --mode.
+          const requestId =
+            explicitMode === undefined
+              ? yield* answerPendingQuestion(tools, threadId, message)
+              : null;
           if (requestId !== null) {
             if (flags.wait) {
               const { thread } = yield* tools.call(
@@ -1246,10 +1257,11 @@ const threadSendCommand = Command.make("send", {
           }
           const sent = yield* tools.call(
             "t3_thread_send",
-            { threadId, message, mode: "queue", ...output },
+            { threadId, message, mode: explicitMode ?? "queue", ...output },
             OrchestratorMcpThreadSendResult,
           );
-          if (flags.wait) {
+          // fork: bots. A queued send always names its run; only an inbox send has none.
+          if (flags.wait && sent.runId !== undefined) {
             return yield* finishRun(tools, {
               threadId,
               runId: sent.runId,
@@ -1257,9 +1269,7 @@ const threadSendCommand = Command.make("send", {
               followWakes,
             });
           }
-          yield* flags.json
-            ? printJson(sent)
-            : Console.log(sent.delivery === "queued" ? "Queued." : "Sent.");
+          yield* flags.json ? printJson(sent) : Console.log(forkSendDeliveryLabel(sent.delivery));
         }),
       );
     }).pipe(reportThreadErrors),

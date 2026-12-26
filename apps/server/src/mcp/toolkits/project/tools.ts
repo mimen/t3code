@@ -27,6 +27,7 @@ import {
   OrchestratorMcpThreadImportResult,
 } from "@t3tools/contracts";
 import * as FileSystem from "effect/FileSystem";
+import { ThreadMoveProjectTool } from "./forkMoveProject.ts"; // fork: thread-project-move
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import * as ServerConfig from "../../../config.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -204,6 +205,13 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     ),
     /** Set by a linked environment launching its agent's delegated task here; ignored otherwise. */
     delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
+    // fork: one-shot
+    settleWhenDone: Schema.optional(
+      Schema.Boolean.annotate({
+        description:
+          "One-shot: tell the agent no follow-ups will come and settle the thread when its first run completes. Needs a message.",
+      }),
+    ),
     /** Set by a linked environment whose workflow run this thread is a step of; ignored otherwise. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
   }),
@@ -260,4 +268,5 @@ export const ProjectToolkit = Toolkit.make(
   ProjectUpdateTool,
   ProjectDeleteTool,
   ProjectCloneTool,
+  ThreadMoveProjectTool, // fork: thread-project-move
 );

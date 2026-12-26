@@ -1365,7 +1365,7 @@ export function buildThreadListItems(input: {
     "settled",
     shelves.renderedSettledThreads,
     { variant: "slim", snoozed: false, pinned: false },
-    input.settledShelfExpanded !== false ? partition.settledThreads : null,
+    null, // fork: flat-settled. Skip group headings even when expanded.
   );
   const last = items.at(-1);
   if (last) {
@@ -1386,4 +1386,14 @@ export function buildThreadListItems(input: {
     contentOnlyThreadKeys: NO_CONTENT_ONLY_KEYS,
     groupHeadings,
   };
+}
+
+/** fork: settle-command. Whether the thread is the user's own to settle, as `threadTitleActions` checks first. */
+export function threadTakesListActions(thread: EnvironmentThreadShell): boolean {
+  return (
+    thread.archivedAt === null &&
+    isListedThreadLineage(thread.lineage) &&
+    !isProviderNativeSubagentThread(thread.source) &&
+    !threadHandoffClosesComposer(thread.handoff)
+  );
 }

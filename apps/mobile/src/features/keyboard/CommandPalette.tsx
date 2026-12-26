@@ -1,3 +1,7 @@
+import type { EnvironmentId } from "@t3tools/contracts"; // fork: bots
+import { withPaletteBots } from "./forkPaletteBots"; // fork: bots
+import { useForkBots } from "../../state/forkBots"; // fork: bots
+import { ForkBotIcon } from "../threads/forkBotIcon"; // fork: bots
 import { LegendList, type LegendListRef } from "@legendapp/list/react-native";
 import { useAtomValue } from "@effect/atom-react";
 import { uuidv4 } from "../../lib/uuid";
@@ -105,6 +109,7 @@ const ACTION_ICONS: Record<string, AppSymbolName> = {
   toggleBoringSidebar: "folder",
   environments: "desktopcomputer",
   usage: "chart.bar.xaxis",
+  today: "sun.max", // fork: today
   archive: "archivebox",
   files: "doc.text",
   agents: "person.2",
@@ -172,7 +177,9 @@ function PaletteRow(props: {
       <View className="min-w-0 flex-1">
         <View className="flex-row items-center">
           <View className="w-10 shrink-0 items-center pe-3">
-            {props.item.project ? (
+            {props.item.botId ? (
+              <ForkBotIcon bot={props.item.bot ?? null} size={20} />
+            ) : props.item.project ? (
               <ProjectFavicon
                 environmentId={props.item.project.environmentId}
                 faviconPath={props.item.project.faviconPath}
@@ -204,6 +211,11 @@ function PaletteRow(props: {
                   ))
                 : props.item.title}
             </Text>
+            {props.item.botId ? (
+              <Text className={cn("shrink-0 text-sm", mutedForegroundClassName)}>
+                <T>Bot</T>
+              </Text>
+            ) : null}
             {/* The second line shows the snippet or hint, so keep where the thread
               lives, unless the hint already names it. */}
             {(props.searchMatch ||
@@ -299,7 +311,7 @@ export function CommandPalette(props: {
   );
   const search = useThreadSearch(
     searchEnvironmentIds,
-    query.startsWith(">") ? "" : query,
+    query.startsWith(">") || query.startsWith("@") ? "" : query,
     environmentLabels === undefined ? {} : { environmentLabels },
   );
   const serverConfigs = useServerConfigs();
@@ -331,6 +343,7 @@ export function CommandPalette(props: {
       ),
     [search.matches],
   );
+  const botFiles = useForkBots(threads); // fork: bots
   const items = useMemo(() => {
     const actions: CommandPaletteItem[] = [
       {
@@ -346,6 +359,14 @@ export function CommandPalette(props: {
         title: gt`Add project`,
         searchTerms: ["folder", "clone", "repository", "git"],
         run: () => navigation.navigate("AddProject"),
+      },
+      {
+        // fork: today
+        key: "today",
+        kind: "action",
+        title: gt`Open Today`,
+        searchTerms: ["daily", "briefing", "priorities"],
+        run: () => navigation.navigate("ForkInboxToday"),
       },
       {
         key: "settings",
@@ -579,9 +600,12 @@ export function CommandPalette(props: {
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
         (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
     );
-    return [...actions, ...projectItems, ...threadItems];
+    const labelOf = (id: EnvironmentId) => savedConnectionsById[id]?.environmentLabel ?? id;
+    const threadRows = withPaletteBots(threadItems, threads, botFiles, labelOf); // fork: bots
+    return [...actions, ...projectItems, ...threadRows];
   }, [
     selectTab,
+    botFiles,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
@@ -777,8 +801,8 @@ export function CommandPalette(props: {
                   />
                   <TextInput
                     ref={inputRef}
-                    accessibilityLabel={gt`Search commands, projects, and threads`}
-                    placeholder={gt`Search commands, projects, and threads…`}
+                    accessibilityLabel={gt`Search commands, projects, threads, and bots`}
+                    placeholder={gt`Search or type @ for bots…`}
                     placeholderTextColorClassName="accent-placeholder"
                     autoCorrect={false}
                     autoCapitalize="none"

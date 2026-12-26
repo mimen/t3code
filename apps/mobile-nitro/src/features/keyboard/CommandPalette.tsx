@@ -1,3 +1,6 @@
+import { withPaletteBots } from "./forkPaletteBots.ts"; // fork: bots
+import { useForkBots } from "../../state/forkBots.ts"; // fork: bots
+import { ForkBotIcon } from "../home/ForkBotIcon.tsx"; // fork: bots
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
 import { threadCanStartHandoff } from "@t3tools/client-runtime/state/peerLinks";
@@ -105,6 +108,7 @@ const openedAtAtom = Atom.make(0).pipe(Atom.keepAlive);
 const selectionAtom = Atom.make<string | null>(null).pipe(Atom.keepAlive);
 
 const ACTION_ICONS: Readonly<Record<string, string>> = {
+  forkToday: "sun.max", // fork: today
   newTask: "square.and.pencil",
   newThread: "square.and.pencil",
   addProject: "folder.badge.plus",
@@ -151,6 +155,9 @@ type PaletteListRow = {
   status: { readonly text: string; readonly footer: boolean };
 };
 
+/** fork: bots. After "@" only bots are listed, so no environment is asked for messages. */
+const NO_SEARCH_SCOPE = { projectIdsByEnvironment: {} };
+
 type PaletteHandlers = {
   readonly select: (item: CommandPaletteResult) => void;
 };
@@ -158,6 +165,7 @@ type PaletteHandlers = {
 const PaletteHandlersContext = createContext<React.RefObject<PaletteHandlers> | null>(null);
 
 function PaletteRowView(props: PaletteListRow["item"]) {
+  const m = useMessages();
   const theme = useTheme();
   const handlers = useContext(PaletteHandlersContext);
   const { item, index, selected, detail } = props;
@@ -198,6 +206,8 @@ function PaletteRowView(props: PaletteListRow["item"]) {
                   size={20}
                   workspaceRoot={item.project.workspaceRoot}
                 />
+              ) : item.botId ? ( // fork: bots
+                <ForkBotIcon bot={item.bot ?? null} size={20} />
               ) : (
                 <Icon name={itemIcon(item)} size={20} color={theme.icon} />
               )}
@@ -212,6 +222,11 @@ function PaletteRowView(props: PaletteListRow["item"]) {
             >
               {item.title}
             </Text>
+            {item.botId ? (
+              <Text fontSize={14} color={muted}>
+                {m(msg("Bot"))}
+              </Text>
+            ) : null}
           </View>
           {detail ? (
             <View layout={{ paddingLeft: 40 }}>
@@ -342,7 +357,7 @@ function CommandPaletteContent() {
   const search = useThreadSearch(
     isOpen ? searchEnvironmentIds : [],
     query.startsWith(">") ? "" : query,
-    environmentLabels ? { environmentLabels } : {},
+    query.startsWith("@") ? NO_SEARCH_SCOPE : environmentLabels ? { environmentLabels } : {}, // fork: bots
   );
 
   const draftEnvironmentId = activeRoute.name === "NewChat" ? (draft?.environmentId ?? null) : null;
@@ -382,6 +397,7 @@ function CommandPaletteContent() {
     [search.matches],
   );
 
+  const botFiles = useForkBots(threads); // fork: bots
   const items = useMemo((): CommandPaletteItem[] => {
     const runCommand = (cmd: HardwareKeyboardCommand) => paletteCommandRunner?.(cmd);
     const actions: CommandPaletteItem[] = [
@@ -391,6 +407,14 @@ function CommandPaletteContent() {
         title: m(msg("New thread in…")),
         searchTerms: ["new task", "chat", "create", "project"],
         run: () => runCommand("newTask"),
+      },
+      // fork: today
+      {
+        key: "forkToday",
+        kind: "action",
+        title: m(msg("Open Today")),
+        searchTerms: ["daily", "briefing", "agenda"],
+        run: () => openAppLink({ kind: "today", view: "overview" }),
       },
       {
         key: "addProject",
@@ -636,8 +660,11 @@ function CommandPaletteContent() {
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
         (left.threadSearch ? threadRecentUse(left.threadSearch) : 0),
     );
-    return [...actions, ...projectItems, ...threadItems];
+    const labelOf = (id: EnvironmentId) => labelByEnvironmentId.get(id) ?? String(id);
+    const threadRows = withPaletteBots(threadItems, threads, botFiles, labelOf); // fork: bots
+    return [...actions, ...projectItems, ...threadRows];
   }, [
+    botFiles,
     activeThread,
     activeThreadRef,
     boringSidebarEnabled,
@@ -768,6 +795,7 @@ function CommandPaletteContent() {
           item: (left, right) =>
             left.data.item.key === right.data.item.key &&
             left.data.item.title === right.data.item.title &&
+            left.data.item.bot === right.data.item.bot && // fork: bots
             left.data.index === right.data.index &&
             left.data.selected === right.data.selected &&
             left.data.detail === right.data.detail,
@@ -865,7 +893,7 @@ function CommandPaletteContent() {
           <TextInput
             ref={inputRef}
             defaultValue={query}
-            placeholder={m(msg("Search commands, projects, and threads…"))}
+            placeholder={m(msg("Search or type @ for bots…"))}
             onTextChanged={(change) => {
               appAtomRegistry.set(queryAtom, change.text);
               appAtomRegistry.set(selectionAtom, null);

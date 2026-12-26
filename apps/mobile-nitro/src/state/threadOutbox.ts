@@ -387,6 +387,7 @@ async function deliver(chat: QueuedNewChat) {
               : {}),
           },
           createdAt: chat.createdAt,
+          resendAfterSocketLoss: false, // fork: live-turn-guard
         },
       },
       { reportFailure: false },
@@ -499,7 +500,10 @@ export async function enqueueNewChat(chat: QueuedNewChat): Promise<{ readonly qu
 /** Sends a refused chat again. */
 export function retryQueuedChat(messageId: MessageId): Promise<void> {
   attempts.delete(messageId);
-  return replaceChat(messageId, ({ failure: _failure, ...chat }) => chat);
+  return replaceChat(messageId, ({ failure: _failure, ...chat }) => ({
+    ...chat,
+    commandId: CommandId.make(`${chat.commandId}:retry:${Date.now()}`), // fork: live-turn-guard
+  }));
 }
 
 /** Keeps an unsent chat from sending, e.g. while its delete is confirmed; returns the release. */

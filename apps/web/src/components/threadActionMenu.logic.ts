@@ -4,6 +4,7 @@ import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../i18n/messages";
 
+import type { ForkBotMenuId } from "./threadActionMenu.forkBots"; // fork: bots
 export type ThreadActionMenuId =
   | "find"
   | "popout"
@@ -35,7 +36,8 @@ export type ThreadActionMenuId =
   | "copy-thread"
   | "copy-thread-id"
   | "archive"
-  | "delete";
+  | "delete"
+  | ForkBotMenuId; // fork: bots
 
 /** `group` opens the dialog. `group:<id>` joins that group. `groups` is the submenu itself. */
 export type GroupMenuId = "groups" | "group" | `group:${string}` | "ungroup";

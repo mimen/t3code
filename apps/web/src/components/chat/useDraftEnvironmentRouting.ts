@@ -39,6 +39,7 @@ import { useLinkedEnvironments } from "../../state/peerLinks";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import type { DraftSessionState } from "../../composerDraftStore";
+import { rememberScratchMachine } from "../../hooks/useScratchProject.forkMachine";
 import { environmentsReadingEveryThread, loadBalancingSendWarning } from "./composerSend.logic";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import { retargetDraftWorkspace } from "../../lib/retargetDraftWorkspace";
@@ -575,6 +576,7 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           : {};
       carryFanoutSelections(currentDraft, target.environmentId);
       if (activeProjectIsScratch) {
+        rememberScratchMachine(target.environmentId); // fork: scratch-machine
         setLogicalProjectDraftThreadId(
           deriveLogicalProjectKeyFromSettings(destination, projectGroupingSettings),
           projectRef,

@@ -398,7 +398,12 @@ function FloatingStatusLabel(props: {
         onLayout={props.onLayout}
         onPress={props.status.onPress}
       >
-        <SymbolView name="text.bubble" size={13} tintColorClassName="accent-foreground" />
+        {/* fork: inbox */}
+        <SymbolView
+          name={props.status.icon ?? "text.bubble"}
+          size={13}
+          tintColorClassName="accent-foreground"
+        />
         <Text className="shrink font-t3-medium text-xs text-foreground" numberOfLines={1}>
           {props.status.label}
         </Text>

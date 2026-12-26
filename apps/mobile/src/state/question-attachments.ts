@@ -14,6 +14,9 @@ export function questionAttachmentDraftKey(
   requestId: string,
   questionId: string,
 ): string {
+  // fork: inbox. Reported items outlive runtime question reconciliation.
+  if (requestId.startsWith("fork:task:"))
+    return `${environmentId}:fork-inbox:${JSON.stringify([threadId, requestId, questionId])}`;
   return `${questionAttachmentDraftPrefix(environmentId, threadId)}${encodeURIComponent(JSON.stringify([requestId, questionId]))}`;
 }
 export const questionAttachmentPreparationAtom = Atom.make<Record<string, number>>({}).pipe(

@@ -1,3 +1,6 @@
+import { ForkDecisionDetail, ForkDecisionLink } from "./ForkDecisionLink.tsx"; // fork: inbox
+import { ForkQuestionLead, forkQuestionLead } from "./ForkDecisionLink.tsx"; // fork: inbox
+import { ForkQuestionRow, type ForkRowQuestion } from "./ForkQuestionCard.tsx"; // fork: inbox
 import { useAtomValue } from "@effect/atom-react";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
@@ -26,6 +29,7 @@ import {
   turnItemOutputText,
 } from "@t3tools/client-runtime/work-log/item-detail";
 import {
+  forkInboxDetail, // fork: inbox
   formatItemFullDetail,
   isContextCompactionActivityGroup,
   isContextHandoffActivityGroup,
@@ -165,6 +169,7 @@ export interface TimelineRow {
   /** Expanded work rows among this entry's activities, joined, so a toggle redraws the cell. */
   readonly expandedRowIds: ReadonlyArray<string>;
   readonly showAssistantMeta: boolean;
+  readonly forkQuestion?: ForkRowQuestion | undefined; // fork: inbox
   readonly compactionActive: boolean;
   readonly foldLoadFailed?: boolean;
   readonly worktreeSetupFold?: WorktreeSetupCardProps | null;
@@ -1473,9 +1478,11 @@ const WorkRow = memo(function WorkRow(props: {
     };
   }, []);
   const copied = copiedRowId === row.id;
+  const lead = forkQuestionLead(row); // fork: inbox
   const item = row.projectedItem.item;
   const mcpSignIn = useMcpSignIn(threadRef.environmentId, item);
   const openAgentThread = useOpenAgentThread();
+  if (row.forkLink?.delivery) return <ForkDecisionLink link={row.forkLink} />; // fork: inbox
   if (item.type === "error" && item.status === "failed") return <ErrorRow row={row} />;
   const tool = resolveWorkEntryToolPresentation(row.workEntry);
   // apps/mobile's thread-read row: named after the thread it read, with an arrow that opens it.
@@ -1552,7 +1559,14 @@ const WorkRow = memo(function WorkRow(props: {
       }}
       layout={readTarget !== null && readTitle ? WORK_READ_ROW : WORK_TOGGLE_ROW}
     >
-      {row.live && !expanded ? (
+      {lead ? (
+        <ForkQuestionLead
+          question={lead}
+          preview={answerPreview ?? (item.status === "cancelled" ? item.title : null)}
+          answered={answerPreview !== null}
+          expanded={expanded}
+        />
+      ) : row.live && !expanded ? (
         <ShimmerWorkContent active label={label} icon={icon} iconSlot />
       ) : (
         <>
@@ -1627,6 +1641,8 @@ const WorkRow = memo(function WorkRow(props: {
       )}
       {!expanded ? null : row.fetchesDetail ? (
         <FetchedWorkRowDetail row={row} />
+      ) : forkInboxDetail(item, m) ? ( // fork: inbox
+        <ForkDecisionDetail key={row.id} row={row} threadRef={threadRef} />
       ) : (
         <WorkRowDetail row={row} fetched={null} />
       )}
@@ -1910,7 +1926,10 @@ export const TimelineEntry = memo(function TimelineEntry(props: { readonly row: 
   // Always wrapped, so a sync that starts or ends does not rebuild the cell.
   return (
     <View style={props.row.dimmed ? SYNC_DIMMED_STYLE : UNDIMMED_STYLE}>
-      <TimelineEntryContent row={props.row} />
+      {/* fork: inbox */}
+      <ForkQuestionRow entry={props.row.entry} question={props.row.forkQuestion}>
+        <TimelineEntryContent row={props.row} />
+      </ForkQuestionRow>
     </View>
   );
 });

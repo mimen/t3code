@@ -20,6 +20,8 @@ import { sourceControlDefinitions } from "../sourceControl/sourceControlDefiniti
 import { gitVersionAtLeast } from "../vcs/GitVcsDriverCore.ts";
 import { explicitBareRepositoryEnv, unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+// fork: fork-default-origin
+import { forkResolveIdentityDefaultOrigin } from "./forkDefaultOriginIdentity.ts";
 
 const DEFAULT_REPOSITORY_IDENTITY_CACHE_CAPACITY = 512;
 // Minute-by-minute sweeps need cached hits; clone, publish and PR discovery force refresh.
@@ -384,6 +386,8 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
 )(function* (
   cacheKey: RepositoryIdentityCacheKey,
   configStamp: string | undefined,
+  // fork: fork-default-origin
+  fileSystem?: FileSystem.FileSystem,
 ): Effect.fn.Return<RepositoryIdentity | Unresolved, never, ProcessRunner.ProcessRunner> {
   const processRunner = yield* ProcessRunner.ProcessRunner;
   const env = gitEnv(yield* HostProcess.Platform);
@@ -415,7 +419,14 @@ const resolveRepositoryIdentityFromCacheKey = Effect.fn(
     remoteResult.value.stdout,
     parseConfiguredRemoteUrls(resolved, emptyClears),
   );
-  const remote = pickPrimaryRemote(remotes, resolved);
+  // fork: fork-default-origin
+  const effectiveResolved = yield* forkResolveIdentityDefaultOrigin(
+    cacheKey.rootPath,
+    remotes,
+    resolved,
+    fileSystem,
+  );
+  const remote = pickPrimaryRemote(remotes, effectiveResolved);
   if (!remote) {
     // The stamp cannot see a file that an include pulls in, so a config with one keeps retrying.
     const stampCoversConfig =
@@ -515,7 +526,10 @@ export const make = Effect.fn("RepositoryIdentityResolver.make")(function* (
     (cacheKey: RepositoryIdentityCacheKey) =>
       // Stamped before Git reads the files, so a write in between changes the next comparison.
       configStamp(cacheKey).pipe(
-        Effect.flatMap((stamp) => resolveRepositoryIdentityFromCacheKey(cacheKey, stamp)),
+        // fork: fork-default-origin
+        Effect.flatMap((stamp) =>
+          resolveRepositoryIdentityFromCacheKey(cacheKey, stamp, fileSystem),
+        ),
         Effect.provideService(ProcessRunner.ProcessRunner, processRunner),
         Effect.filterOrElse(
           (identity): identity is Unresolved => identity instanceof Unresolved,

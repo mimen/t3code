@@ -2124,9 +2124,13 @@ describe("AntigravityAdapter work after the prompt ends", () => {
         const finals = finalAssistantTexts(agy.harness.events());
         assert.include(finals, steerAnswer);
         assert.include(finals, secondSteerAnswer);
+        // fork: live-turn-guard -- immediate steers now report acceptance so orchestration settles them.
         assert.deepStrictEqual(
           steerEvents(agy.harness.events()).filter(([id]) => id === secondSteerId),
-          [],
+          [
+            [secondSteerId, "pending", false],
+            [secondSteerId, "completed", false],
+          ],
         );
       }).pipe(Effect.provide(layerSession)),
     );
@@ -3327,5 +3331,181 @@ describe("AntigravityAdapter mid-turn restart recovery", () => {
       );
       assert.deepEqual(ops, [...expectedOps]);
     }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "emits background_work.lost before clearing pendingBackgroundTasks when agy exits while idle (E3)",
+    () =>
+      Effect.gen(function* () {
+        const profile = yield* makeAgyProfile("t3-agy-idle-exit-lost-work-");
+        const agy = yield* openRunningCommand(
+          { WaitMsBeforeAsync: 10000 },
+          {
+            profileDirectory: profile.dir,
+            agentVersion: "1.5.29",
+            holdsFirstPrompt: true,
+            skipInitialUsage: true,
+          },
+        );
+        const turn1 = yield* agy.thread.startTurn("turn 1");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "assistant_message",
+        );
+        yield* profile.writePlannerStep(0, { status: 3 });
+        yield* agy.send(AGY_USAGE);
+        yield* TestClock.adjust("11 seconds");
+        assert.equal((yield* turn1.awaitTerminal()).status, "completed");
+        assert.lengthOf(
+          agy.harness.eventsOf("provider_thread.updated").at(-1)?.providerThread
+            .pendingBackgroundTasks ?? [],
+          1,
+        );
+
+        const updatesBeforeExit = new Set(agy.harness.eventsOf("provider_thread.updated"));
+        yield* agy.controller().terminate(acpTransportError("agent exited"));
+        yield* agy.harness.awaitEventOf(
+          "provider_thread.updated",
+          (e) =>
+            !updatesBeforeExit.has(e) &&
+            (e.providerThread.pendingBackgroundTasks?.length ?? 0) === 0,
+        );
+        const allEvents = agy.harness.events();
+        const lostIdx = allEvents.findIndex((e) => e.type === "background_work.lost");
+        const clearedIdx = allEvents.findIndex(
+          (e) =>
+            e.type === "provider_thread.updated" &&
+            !updatesBeforeExit.has(e) &&
+            (e.providerThread.pendingBackgroundTasks?.length ?? 0) === 0,
+        );
+        assert.isAtLeast(lostIdx, 0);
+        assert.isBelow(lostIdx, clearedIdx);
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "reports steer acceptance and does not release a deferred steer on step 1's own tool_call after usage_update (E4)",
+    () =>
+      Effect.gen(function* () {
+        const steerId = MessageId.make("message-antigravity-step1-tool-steer-e4");
+        const step1Done = yield* Deferred.make<void>();
+        const steerDone = yield* Deferred.make<void>();
+        let prompts = 0;
+        const agy = yield* openAgyHarness({
+          flavorOverrides: { hasPendingReply: () => Effect.succeed(false) },
+          runtime: {
+            onPrompt: (_p, _o, ctrl) =>
+              Effect.gen(function* () {
+                prompts += 1;
+                if (prompts === 1) {
+                  yield* ctrl.emitSessionUpdate(u.msg("Running step 1 tool now."));
+                  yield* Deferred.await(step1Done);
+                  return END_TURN;
+                }
+                yield* Deferred.await(steerDone);
+                return END_TURN;
+              }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("prompt 1");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.type === "assistant_message",
+        );
+
+        yield* turn.steer("Important steer", { messageId: steerId });
+        // Step 1's usage_update precedes step 1's own tool_call.
+        yield* agy.send(AGY_USAGE);
+        yield* agy.send(
+          u.tc("call_step_1_own", "run step 1", "execute", "in_progress", {
+            CommandLine: "run step 1",
+          }),
+        );
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.nativeItemRef?.nativeId === "call_step_1_own",
+        );
+        // Steer must still be pending while step 1's own tool_call runs.
+        assert.deepEqual(
+          agy.harness
+            .eventsOf("steer.updated")
+            .filter((e) => e.messageId === steerId)
+            .map((e) => e.status),
+          ["pending"],
+        );
+        yield* Deferred.succeed(step1Done, undefined);
+        yield* Deferred.succeed(steerDone, undefined);
+        yield* agy.send(u.tcu("call_step_1_own", "completed"));
+        yield* agy.send(u.msg("Answered steer."));
+        yield* agy.send(AGY_USAGE);
+        const terminal = yield* turn.awaitTerminal().pipe(Effect.forkScoped);
+        yield* TestClock.adjust("5 seconds");
+        assert.equal((yield* Fiber.join(terminal)).status, "completed");
+        assert.deepEqual(
+          agy.harness
+            .eventsOf("steer.updated")
+            .filter((e) => e.messageId === steerId)
+            .map((e) => e.status),
+          ["pending", "completed"],
+        );
+      }).pipe(Effect.provide(layerSession)),
+  );
+
+  it.effect(
+    "checks prompt outcome before deferred finalization and on post-settle continuation turns (E5)",
+    () =>
+      Effect.gen(function* () {
+        let outcomeStatus: "completed" | "failed" = "completed";
+        const agy = yield* openAgyHarness({
+          flavorOverrides: {
+            hasPendingReply: () => Effect.succeed(false),
+            watchPromptOutcome: () =>
+              Effect.succeed(() =>
+                Effect.succeed(
+                  outcomeStatus === "failed"
+                    ? {
+                        failure: {
+                          class: "provider_error" as const,
+                          code: "upstream_500",
+                          message: "Upstream API error during post-settle reply",
+                          retryable: true,
+                        },
+                        threadDisposition: "reusable" as const,
+                      }
+                    : "completed",
+                ),
+              ),
+          },
+          runtime: {
+            onPrompt: (_p, _o, ctrl) =>
+              Effect.gen(function* () {
+                yield* ctrl.emitSessionUpdate(
+                  u.tc("call_bg_e5", "sleep 2", "execute", "in_progress", {
+                    CommandLine: "sleep 2",
+                  }),
+                );
+                return END_TURN;
+              }),
+          },
+        });
+        const turn = yield* agy.thread.startTurn("run bg then reply");
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) => e.turnItem.nativeItemRef?.nativeId === "call_bg_e5",
+        );
+        // Post-settle background work completes, then agy hits an upstream API error.
+        outcomeStatus = "failed";
+        yield* agy.send(u.tcu("call_bg_e5", "completed"));
+        yield* agy.send(AGY_USAGE);
+        yield* agy.harness.awaitEventOf(
+          "turn_item.updated",
+          (e) =>
+            e.turnItem.nativeItemRef?.nativeId === "call_bg_e5" &&
+            e.turnItem.status === "completed",
+        );
+        const terminal = yield* turn.awaitTerminal().pipe(Effect.forkScoped);
+        yield* TestClock.adjust("5 seconds");
+        assert.equal((yield* Fiber.join(terminal)).status, "failed");
+      }).pipe(Effect.provide(layerSession)),
   );
 });

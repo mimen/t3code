@@ -199,8 +199,11 @@ export interface Preferences {
   readonly labsWarningAccepted?: boolean;
   /** The kind of question the Workflows tab's Needs you list was last narrowed to. */
   readonly workflowQuestionKind?: string;
+  readonly forkKeptBots?: readonly string[]; // fork: bots. Suggestions the user kept.
+  readonly forkDismissedBots?: readonly string[];
   readonly useLastProjectForNewThreads?: boolean;
   readonly lastThreadProject?: typeof ThreadProject.Type;
+  readonly forkScratchEnvironmentId?: string; // fork: scratch-machine
   readonly modelFavorites?: ReadonlyArray<{
     readonly provider: ProviderInstanceId;
     readonly model: string;
@@ -315,8 +318,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     boringSidebarEnabled?: boolean;
     labsWarningAccepted?: boolean;
     workflowQuestionKind?: string;
+    forkKeptBots?: readonly string[]; // fork: bots. Suggestions the user kept.
+    forkDismissedBots?: readonly string[];
     useLastProjectForNewThreads?: boolean;
     lastThreadProject?: typeof ThreadProject.Type;
+    forkScratchEnvironmentId?: string; // fork: scratch-machine
     modelFavorites?: Preferences["modelFavorites"];
     threadListSettledShelfExpanded?: boolean;
     threadListSnoozedShelfExpanded?: boolean;
@@ -535,6 +541,9 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isThreadProject(parsed.lastThreadProject)) {
     preferences.lastThreadProject = parsed.lastThreadProject;
   }
+  if (typeof parsed.forkScratchEnvironmentId === "string") {
+    preferences.forkScratchEnvironmentId = parsed.forkScratchEnvironmentId; // fork: scratch-machine
+  }
   if (Array.isArray(parsed.modelFavorites)) {
     preferences.modelFavorites = parsed.modelFavorites.filter(
       (favorite) =>
@@ -575,6 +584,11 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (isPullRequestListPreferences(parsed.pullRequestListFilters)) {
     preferences.pullRequestListFilters = parsed.pullRequestListFilters;
   }
+  // fork: bots
+  if (Array.isArray(parsed.forkKeptBots))
+    preferences.forkKeptBots = uniqueKeys(parsed.forkKeptBots);
+  if (Array.isArray(parsed.forkDismissedBots))
+    preferences.forkDismissedBots = uniqueKeys(parsed.forkDismissedBots);
   if (isWorkspaceSelections(parsed.workspaceSelections)) {
     preferences.workspaceSelections = parsed.workspaceSelections;
   }

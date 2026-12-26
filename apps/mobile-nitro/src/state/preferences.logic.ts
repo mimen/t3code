@@ -294,6 +294,8 @@ const Preferences = Schema.Struct({
   connectionTracesEnabled: Schema.Boolean,
   threadListWorkingShelfExpanded: Schema.Boolean,
   threadListCollapsedProjectFolders: Schema.Array(Schema.String),
+  forkKeptBots: Schema.Array(Schema.String), // fork: bot suggestions
+  forkDismissedBots: Schema.Array(Schema.String),
   /** Thread groups collapsed or expanded away from how their section starts. */
   threadListToggledGroups: Schema.Array(Schema.String),
   threadListSnoozedShelfExpanded: Schema.Boolean,
@@ -362,6 +364,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   connectionTracesEnabled: true,
   threadListWorkingShelfExpanded: false,
   threadListCollapsedProjectFolders: [],
+  forkKeptBots: [], // fork: bot suggestions
+  forkDismissedBots: [],
   threadListToggledGroups: [],
   threadListSnoozedShelfExpanded: false,
   threadListSettledShelfExpanded: false,
@@ -538,6 +542,8 @@ export function decodePreferences(raw: string | undefined): Preferences {
       record.threadListCollapsedProjectFolders,
       DEFAULT_PREFERENCES.threadListCollapsedProjectFolders,
     ),
+    forkKeptBots: decodeUniqueKeys(record.forkKeptBots, []), // fork: bot suggestions
+    forkDismissedBots: decodeUniqueKeys(record.forkDismissedBots, []),
     threadListToggledGroups: decodeUniqueKeys(
       record.threadListToggledGroups,
       DEFAULT_PREFERENCES.threadListToggledGroups,

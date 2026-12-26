@@ -19,9 +19,12 @@ export const nonPlaceholderMessageCondition = (sql: SqlClient.SqlClient, row = "
   END COLLATE BINARY <> '${ATTACHMENT_ONLY_BOOTSTRAP_PROMPT.replaceAll("'", "''")}'
 `);
 
-const excludedThreadSql = (alias: string) => `
+// fork: fleet-search. An agent's search reads archived threads, so the index keeps them
+// (`includeArchived`) and client search drops them where it reads. Comments below that count
+// archived threads among the excluded ones hold for client search only.
+const excludedThreadSql = (alias: string, includeArchived = false) => `
   ${alias}.deleted_at IS NOT NULL
-  OR ${alias}.archived_at IS NOT NULL
+  ${includeArchived ? "" : `OR ${alias}.archived_at IS NOT NULL`}
   OR (
     json_valid(${alias}.payload_json) IS 1
     AND (
@@ -35,10 +38,14 @@ const excludedThreadSql = (alias: string) => `
 `;
 
 /** Threads eligible for thread search (not archived, deleted, delegated, subagent, side chat, workflow step, or departed). */
-export const searchableThreadCondition = (sql: SqlClient.SqlClient, alias = "threads") =>
+export const searchableThreadCondition = (
+  sql: SqlClient.SqlClient,
+  alias = "threads",
+  includeArchived = false, // fork: fleet-search
+) =>
   sql.literal(`(
   ${alias}.deleted_at IS NULL
-  AND ${alias}.archived_at IS NULL
+  ${includeArchived ? "" : `AND ${alias}.archived_at IS NULL`}
   AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.relationshipToParent') END) IS NOT 'subagent'
   AND (CASE WHEN json_valid(${alias}.payload_json) THEN json_extract(${alias}.payload_json, '$.lineage.sideChat') END) IS NOT 1
   AND NOT (
@@ -61,17 +68,12 @@ export const indexedMessageCondition = (sql: SqlClient.SqlClient, row = "message
   ${sql.literal(`
   ${row}.streaming = 0
   AND json_valid(${row}.payload_json)
-  AND (
-    ${row}.role = 'assistant'
-    OR (
-      ${row}.role = 'user'
-      AND COALESCE(json_extract(${row}.payload_json, '$.createdBy'), 'user') = 'user'
-    )
-  )
+  /* fork: fleet-search indexes messages agents send in; client search filters them out. */
+  AND ${row}.role IN ('assistant', 'user')
   AND NOT EXISTS (
     SELECT 1 FROM orchestration_v2_projection_threads AS excluded_threads
     WHERE excluded_threads.thread_id = ${row}.thread_id
-      AND (${excludedThreadSql("excluded_threads")})
+      AND (${excludedThreadSql("excluded_threads", true)})
   )
 `)}
   AND ${nonPlaceholderMessageCondition(sql, row)}
@@ -261,7 +263,8 @@ export const readableSearchText = (text: string) => decodeSearchText(text).store
 export const plainSearchText = (text: string) => decodeSearchText(text).plain;
 
 /** What the index stores for a message, so a scan matches the folded query as the index does. */
-const foldedMessageSearchText = (sql: SqlClient.SqlClient, row = "messages") =>
+export const foldedMessageSearchText = (sql: SqlClient.SqlClient, row = "messages") =>
+  // fork: fleet-search
   sql.literal(foldApostrophes(readableText(row)));
 
 /**
@@ -365,8 +368,8 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_thread_exclude
       AFTER UPDATE ON orchestration_v2_projection_threads
-      WHEN NOT (${sql.literal(excludedThreadSql("old"))})
-        AND (${sql.literal(excludedThreadSql("new"))})
+      WHEN NOT (${sql.literal(excludedThreadSql("old", true))})
+        AND (${sql.literal(excludedThreadSql("new", true))})
       BEGIN
         DELETE FROM orchestration_v2_message_search
         WHERE rowid IN (
@@ -380,8 +383,8 @@ export const createMessageSearchTriggers = Effect.fn("MessageSearchIndex.createT
     yield* sql`
       CREATE TRIGGER orchestration_v2_message_search_thread_include
       AFTER UPDATE ON orchestration_v2_projection_threads
-      WHEN (${sql.literal(excludedThreadSql("old"))})
-        AND NOT (${sql.literal(excludedThreadSql("new"))})
+      WHEN (${sql.literal(excludedThreadSql("old", true))})
+        AND NOT (${sql.literal(excludedThreadSql("new", true))})
       BEGIN
         DELETE FROM orchestration_v2_message_search
         WHERE rowid IN (

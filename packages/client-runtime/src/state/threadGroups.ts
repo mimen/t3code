@@ -98,6 +98,7 @@ const DIFFERENCES: readonly GroupDifferences[] = Array.from({ length: 16 }, (_, 
   const top = [
     ...(project ? ["projectIcon"] : []),
     "title",
+    "owner:compact", // fork: owner-item
     ...(pullRequest ? ["pullRequest"] : []),
   ];
   const detail = [...(environment ? ["environment:wide"] : []), ...(model ? ["agents"] : [])];

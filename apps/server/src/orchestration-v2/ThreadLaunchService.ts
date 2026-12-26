@@ -95,6 +95,7 @@ export type ThreadLaunchWorkspaceStrategy =
     };
 
 export interface ThreadLaunchInitialMessage {
+  readonly sender?: import("@t3tools/contracts/forkMessageSender").OrchestrationV2MessageSender; // fork: device-sender
   readonly messageId?: MessageId;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
@@ -1655,6 +1656,9 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { linkedSender: input.initialMessage.linkedSender }),
               attachments: input.initialMessage.attachments,
+              ...(input.initialMessage.sender === undefined
+                ? {}
+                : { sender: input.initialMessage.sender }),
               ...(input.initialMessage.context ? { context: input.initialMessage.context } : {}),
               ...(input.initialMessage.outputSchema === undefined
                 ? {}

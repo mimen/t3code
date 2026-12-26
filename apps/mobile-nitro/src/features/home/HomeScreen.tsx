@@ -1,3 +1,6 @@
+import { forkHomeContent, forkHomeRenderers } from "./ForkHomeSections.tsx"; // fork: bots
+import type { ForkHomeRows } from "./ForkHomeSections.tsx"; // fork: bots
+import { useForkHomeSections, useForkListItems } from "./ForkHomeSections.tsx"; // fork: bots
 import { useAtomValue } from "@effect/atom-react";
 import type {
   EnvironmentProject,
@@ -252,7 +255,7 @@ type Rows = {
     readonly sidebarPane: boolean;
   };
   empty: { readonly title: string; readonly detail: string };
-};
+} & ForkHomeRows; // fork: bots, the sections above the threads
 
 const SHELF_PREFERENCE = {
   working: "threadListWorkingShelfExpanded",
@@ -267,6 +270,7 @@ const chatRenderers: ListRenderers<Rows> = {
   thread: ({ item }) => <ThreadListRow {...item.data} />,
   threadGroup: ({ item }) => <ThreadListRow {...item.data} />,
   threadSlim: ({ item }) => <ThreadListRow {...item.data} />,
+  ...forkHomeRenderers, // fork: bots
   pending: ({ item }) => (
     <PendingTaskRow
       task={item.data.task}
@@ -391,6 +395,7 @@ const rowContent: NonNullable<ListDataSourceConfig<Rows>["isContentEqualByType"]
   thread: sameThreadRow,
   threadGroup: sameThreadRow,
   threadSlim: sameThreadRow,
+  ...forkHomeContent, // fork: bots
   pending: (left, right) =>
     left.data.task === right.data.task &&
     left.data.showDivider === right.data.showDivider &&
@@ -743,6 +748,10 @@ function ChatsContent() {
   ]);
   const listChips: ReadonlyArray<FilterGroup | ChipButton> = chipGroups;
 
+  // fork: bots
+  const forkList = { threads, searching, environmentFilter, projectRefs, focused, inSidebar };
+  const forkSections = useForkHomeSections({ ...forkList, selectedThreadKey });
+  const { needsItems, inboxCount } = forkSections;
   const searchEnvironmentIds =
     environmentFilter === "all"
       ? connectedEnvironments.map((environment) => environment.environmentId)
@@ -921,6 +930,7 @@ function ChatsContent() {
         threads,
         environmentId: environmentFilter === "all" ? null : environmentFilter,
         projectRefs,
+        ...forkSections.listed, // fork: bots, only the threads its sections leave
         searchQuery: query,
         matchedThreadKeys: new Set(searchMatches.keys()),
         projectTitleByKey: searchProjectTitleByKey,
@@ -946,6 +956,7 @@ function ChatsContent() {
     [
       pendingOrder,
       threads,
+      forkSections.listed, // fork: bots
       environmentFilter,
       projectRefs,
       query,
@@ -987,7 +998,8 @@ function ChatsContent() {
     );
   }, [allPendingTasks, environmentFilter, projectRefs, searchQuery]);
   const snoozeLabelNow = `${now.slice(0, 16)}:00.000Z`;
-  const items = useMemo(
+  const items = useForkListItems(
+    needsItems, // fork: bots, first
     () =>
       buildThreadListRowItems({
         items: layout.items,
@@ -1180,6 +1192,7 @@ function ChatsContent() {
         projectIconFallbacks: projectIconFallbacksByKey.get(projectKey),
         canOperate: operate?.canOperate ?? false,
         operateDenied: operate?.denied ?? false,
+        inboxCount: inboxCount(thread), // fork: inbox
         // Only rows from several environments name theirs.
         environmentLabel:
           environmentCount > 1 ? (labelByEnvironmentId.get(environmentId) ?? null) : null,
@@ -1215,6 +1228,7 @@ function ChatsContent() {
       };
     },
     [
+      inboxCount, // fork: inbox
       projectByKey,
       projectIconFallbacksByKey,
       operateScopes,
@@ -1507,12 +1521,18 @@ function ChatsContent() {
         });
       }
     }
+    // fork: bots
+    if (forkSections.botRows.length > 0 || forkSections.needsRows.length > 0) {
+      listRows.splice(needsItems.length, 0, ...forkSections.botRows);
+      listRows.unshift(...forkSections.needsRows);
+    }
     if (listRows.length === 0)
       listRows.push({
         type: "empty",
         key: "empty",
         data: { title: emptyTitle, detail: emptyDetail },
       });
+    listRows.unshift(...forkSections.inboxRows); // fork: inbox
     if (settledShelfExpanded && hiddenSettledCount > 0) {
       listRows.push({
         type: "showMore",
@@ -1562,6 +1582,10 @@ function ChatsContent() {
     gap,
     items,
     contextFor,
+    forkSections.botRows,
+    forkSections.needsRows,
+    forkSections.inboxRows, // fork: inbox
+    needsItems.length,
     labelByEnvironmentId,
     machineByEnvironmentId,
     projectIconFallbacksByKey,

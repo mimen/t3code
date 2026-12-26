@@ -905,7 +905,7 @@ export function buildThreadListItems(input: {
     "settled",
     shelves.renderedSettledThreads,
     { variant: "slim", snoozed: false, pinned: false },
-    input.settledShelfExpanded !== false ? partition.settledThreads : null,
+    null, // fork: flat-settled. Skip group headings even when expanded.
   );
   const last = items.at(-1);
   if (last) {

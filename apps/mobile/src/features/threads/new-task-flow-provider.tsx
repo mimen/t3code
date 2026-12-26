@@ -5,6 +5,7 @@ import { mSource, msg, useMessages } from "gt-react-native";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { normalizeSelectionOptions, trimMessageText } from "@t3tools/shared/model";
 import { subscribeAppActive } from "../../lib/appState";
+import { rememberForkScratchMachine } from "./forkScratchMachine"; // fork: scratch-machine
 import { useNowMinuteMs } from "../../lib/clock";
 import type { MessageResolver } from "../../i18n/messages";
 import * as Dialog from "../../components/ui/Dialog";
@@ -708,6 +709,7 @@ export function NewTaskFlowProvider(
         if (nextText !== text) setComposerDraftText(draftKey, nextText);
       }
       setProject(result.value);
+      rememberForkScratchMachine(environmentId); // fork: scratch-machine
       return true;
     }
     if (!isAtomCommandInterrupted(result)) {

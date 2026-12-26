@@ -76,6 +76,8 @@ import {
   visitThread,
   watchThreadPullRequest,
 } from "../operations/commands.ts";
+import * as Fork from "../operations/forkCommands.ts"; // fork: bots, collab
+import { forkThreadCommands } from "./forkThreadCommands.ts"; // fork: bots, collab, inbox
 import { connectionProjectionPhase } from "../connection/model.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
@@ -97,6 +99,7 @@ function applySettle(
   now: DateTime.Utc,
   accepted: boolean,
 ): OrchestrationV2ThreadShell {
+  if (Fork.isForkBotChatting(thread)) return Fork.endForkBotChat(thread); // fork: bots. Whatever the bot is doing.
   return !accepted &&
     (thread.pendingRuntimeRequest !== null ||
       ["preparing", "queued", "starting", "running", "waiting"].includes(thread.status))
@@ -283,6 +286,7 @@ export function createThreadEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    ...forkThreadCommands(runtime, { scheduler, concurrency }, withShellReceipt), // fork: bots, collab, inbox
     delete: createEnvironmentCommand(runtime, {
       label: "environment-data:commands:thread:delete",
       execute: deleteThread,
@@ -691,6 +695,7 @@ export function createThreadEnvironmentAtoms<R, E>(
               : input.restoreUnsettledAt === null
                 ? null
                 : DateTime.makeUnsafe(input.restoreUnsettledAt),
+        ...Fork.reopenedForkBotChat(thread, now), // fork: bots
       })),
       "settle",
     ),
@@ -712,6 +717,15 @@ export function createThreadEnvironmentAtoms<R, E>(
     setAutoSettle: optimistic.wrap(commands.setAutoSettle, (thread, input, now) => ({
       ...thread,
       autoSettleDisabledAt: input.enabled ? null : (thread.autoSettleDisabledAt ?? now),
+    })),
+    setBot: optimistic.wrap(commands.setBot, (thread, input) => ({
+      ...thread,
+      botId: input.botId,
+    })), // fork: bots
+    // fork: collab
+    editOwner: optimistic.wrap(commands.editOwner, (thread, input) => ({
+      ...thread,
+      ...Fork.editForkOwners(thread, input),
     })),
     pin: optimistic.wrap(commands.pin, (thread, input, now) => ({
       ...thread,

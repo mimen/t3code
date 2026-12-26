@@ -317,6 +317,12 @@ describe("GitHubSourceControlProvider repository resolution", () => {
       const gh = yield* GitHubSourceControlProvider.make;
       assert.strictEqual(yield* gh.getDefaultBranch({ cwd: "/repo" }), "trunk\u00a0");
       assert.deepStrictEqual(paths, ["github.com repos/acme/web"]);
+      // fork: fork-default-origin
+      const fs = yield* FileSystem.FileSystem;
+      const fork = yield* fs.makeTempDirectoryScoped();
+      yield* fs.writeFileString(`${fork}/FORK.md`, "# fork");
+      yield* gh.getDefaultBranch({ cwd: fork });
+      assert.deepStrictEqual(paths, ["github.com repos/acme/web", "github.com repos/me/web"]);
     }).pipe(Effect.provide(layer));
   });
 

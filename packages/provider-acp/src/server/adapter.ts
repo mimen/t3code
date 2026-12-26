@@ -1,3 +1,4 @@
+import * as ForkAcp from "./forkAcpReliability.ts"; // fork: live-turn-guard
 import {
   type ChatAttachment,
   type MessageId,
@@ -2133,6 +2134,7 @@ interface PendingPromptSteer {
   attemptDispatched: Deferred.Deferred<void, never> | null;
   pendingEmitted: boolean;
   released: boolean;
+  readonly deferred?: boolean; // fork: live-turn-guard
 }
 
 interface ActiveAcpTurn {
@@ -3959,11 +3961,20 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             });
           }
         });
+        const idleOutcomes = ForkAcp.forkIdleOutcomeStore(); // fork: live-turn-guard
         const handleRuntimeTerminationAtGeneration = (runtimeGeneration: number) =>
           runRuntimeCallbackAtGeneration(
             runtimeGeneration,
             Effect.gen(function* () {
               yield* requireRuntimeRestart;
+              // fork: live-turn-guard -- report idle background work dying with the process before clearing roster.
+              const emitLost = ForkAcp.emitLostWork(
+                flavor,
+                stoppedRunQuarantine,
+                activeTurn,
+                providerThreadByNativeSessionId,
+                emitProviderEvent,
+              );
               if (!followsAgentWorkState) {
                 // An open prompt fails with its transport. A turn held open after the prompt
                 // settled (running tool, pending request, or open reply) has no prompt to fail it.
@@ -3980,6 +3991,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                   // complete this turn before it is failed, so stale that timer first.
                   held.backgroundFinalizeGeneration += 1;
                 }
+                yield* emitLost; // fork: live-turn-guard
                 yield* clearTerminatedBackgroundWork();
                 if (!failHeldTurn) return;
                 for (const tool of held.tools.values()) {
@@ -4011,6 +4023,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                 child.result = null;
                 yield* publishNativeChildStatus(child, "failed");
               }
+              yield* emitLost; // fork: live-turn-guard
               yield* clearTerminatedBackgroundWork();
               const context = yield* Ref.get(activeTurn);
               if (context !== null) {
@@ -4162,7 +4175,11 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
         yield* Effect.addFinalizer(() =>
           runtimeScope === undefined
             ? Effect.void
-            : Scope.close(runtimeScope, Exit.void).pipe(Effect.ignore),
+            : advanceRuntimeCallbackGeneration.pipe(
+                // fork: live-turn-guard
+                Effect.andThen(Scope.close(runtimeScope, Exit.void)),
+                Effect.ignore,
+              ),
         );
 
         const resolveItemOrdinal = (context: ActiveAcpTurn, nativeItemId: string) =>
@@ -4686,10 +4703,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
           const isKnownToolCall =
             (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") &&
             context.tools.has(update.toolCallId);
+          const ingestsOutput = acpRootSessionUpdateIngestsOutput(notification); // fork: live-turn-guard
+          if (ingestsOutput)
+            yield* ForkAcp.forkCompleteImmediateSteers(context, emitPendingSteer, emitSteerStatus);
           const action = boundary.onSessionUpdate({
             notification,
-            ingestsOutput: acpRootSessionUpdateIngestsOutput(notification),
-            hasPendingSteers: context.pendingPromptSteers.length > 0,
+            ingestsOutput,
+            hasPendingSteers: context.pendingPromptSteers.some((s) => s.deferred !== false), // fork: live-turn-guard
             hasCompletedPreSteerReply: context.completedPreSteerStep !== null,
             isKnownToolCall,
           });
@@ -11585,6 +11605,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             yield* detachBackgroundCommands(context);
           }
           steerInjections.clear();
+          // fork: live-turn-guard -- snapshot outcome baseline before idle wake writes steps.
+          if (
+            postSettleContinuationEnabled &&
+            settledStatus === "completed" &&
+            !directStopQuarantine
+          )
+            yield* idleOutcomes.capture(context.nativeThreadId, flavor.watchPromptOutcome);
           if (
             postSettleContinuationEnabled &&
             settledStatus === "completed" &&
@@ -11633,7 +11660,13 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
               return;
             }
             const status = context.promptSettledStatus ?? "completed";
-            yield* finalizeTurn(context, status);
+            // fork: live-turn-guard -- fail deferred turn if post-settle reply recorded an upstream error.
+            yield* ForkAcp.finishDeferredTurn(
+              context,
+              status,
+              PROMPT_OUTCOME_CHECK_TIMEOUT,
+              finalizeTurn,
+            );
           }).pipe(Effect.forkIn(sessionScope), Effect.asVoid);
           yield* options.testHooks?.onDeferredFinalizeScheduled?.(debounce) ?? Effect.void;
         });
@@ -12259,6 +12292,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             harness: flavor.runtimeHarness ?? driver,
             model: turnInput.modelSelection.model,
             runtimePolicy: turnInput.runtimePolicy,
+            botInstructions: turnInput.botInstructions, // fork: bots
             pullRequestLinking:
               sessionSetup === null ||
               flavor.sessionCarriesPullRequestLinking?.(sessionSetup.initializeResult) !== true,
@@ -13040,6 +13074,10 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             yield* projectDeferredCarryoverTerminals(rehydratedCarryoverSubagents);
             // Retain projected terminals during wake drain so monotonic guards reject replayed spawns.
             if (isContinuationTurn) {
+              context.turnOutcomeCheck = yield* idleOutcomes.take(
+                requestedSessionId,
+                flavor.watchPromptOutcome,
+              ); // fork: live-turn-guard
               yield* Ref.set(continuationRequested, false);
               yield* Ref.update(wakeReports, ({ reports, offered }) => ({
                 reports: new Map([...reports].filter(([key]) => !offered.has(key))),
@@ -13321,16 +13359,14 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       // Close and mark the finished prior reply before the steer prompt launches
                       // so an immediate steer chunk cannot merge into the previous segment.
                       yield* finalizePreSteerReply(context, existingReply);
-                    } else if (decision === "defer") {
-                      pendingSteer = {
-                        messageId: turnInput.message.messageId,
-                        dispatched,
-                        attemptDispatched: null,
-                        pendingEmitted: false,
-                        released: false,
-                      };
-                      context.pendingPromptSteers.push(pendingSteer);
                     }
+                    // fork: live-turn-guard -- track immediate steers too so reportsSteerAcceptance settles them.
+                    pendingSteer = ForkAcp.pushPromptSteer(
+                      context.pendingPromptSteers,
+                      turnInput.message.messageId,
+                      dispatched,
+                      decision === "defer",
+                    );
                   }
                   if (previousPromptSettled) {
                     context.promptWireSettled = yield* Deferred.make<void, never>();
@@ -13625,6 +13661,9 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
             return providerSession;
           },
           canResumeAfterRestart: canLoadSession || canResumeSession,
+          ...(steersWithPrompt && flavor.promptSteerBoundary !== undefined
+            ? { reportsSteerAcceptance: true }
+            : {}), // fork: live-turn-guard
           events: Stream.fromEffectRepeat(Queue.take(events)),
           ...(flavor.getModelContextWindow === undefined
             ? {}

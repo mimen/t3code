@@ -340,7 +340,11 @@ import {
   useThreadCheckpointSummaries,
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
-import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import type { ChatComposerHandle } from "./chat/ChatComposer";
+import { ForkChatComposer as ChatComposer } from "./chat/ForkChatComposer"; // fork: inbox
+import { ForkThreadTimeline } from "./chat/ForkThreadTimeline"; // fork: inbox
+import { useForkSettle } from "./chat/forkSettleCommand"; // fork: settle-command
+import { useReleasingReply } from "./chat/useForkQuestions"; // fork: inbox
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -1702,6 +1706,7 @@ export default function ChatView(props: ChatViewProps) {
   const {
     pendingApprovals,
     pendingUserInputs,
+    forkQuestions, // fork: inbox
     activePendingApproval,
     activePendingUserInput,
     activePendingIsResponding,
@@ -2310,7 +2315,7 @@ export default function ChatView(props: ChatViewProps) {
 
   const {
     activatePanelTerminalStable,
-    addTerminalContextToDraftStable,
+    addTerminalContextToDraftStable: addTerminalContextNow, // fork: inbox
     addTerminalSurfaceStable,
     closePanelTerminalStable,
     lastInvokedScriptByProjectId,
@@ -3001,7 +3006,7 @@ export default function ChatView(props: ChatViewProps) {
     activeEnvironmentUnavailable ||
     feedbackUploading ||
     pendingApprovals.length > 0 ||
-    pendingUserInputs.length > 0;
+    forkQuestions.forms.length > 0; // fork: inbox
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
   // The context window is the current conversation's, so neither a handoff destination nor
@@ -3084,14 +3089,16 @@ export default function ChatView(props: ChatViewProps) {
     return item ? [item] : [];
   });
   const limitRecoveryBanner = useUsageLimitRecoveryBannerItem(
-    limitRecoveryRun !== null && activeThreadShell !== null
+    limitRecoveryRun !== null &&
+      activeThreadShell !== null &&
+      !activeThreadShell.botId /* fork: bots. The server moves or holds a bot's work itself. */
       ? {
           runId: limitRecoveryRun.runId,
           errorCode: serverRuntime?.lastErrorCode ?? null,
           resetAt: serverRuntime?.usageLimitResetAt ?? null,
           stoppedAt: limitRecoveryRun.completedAt ?? activeThreadShell.updatedAt,
           settled: activeThreadShell.settledOverride === "settled",
-          requestPending: pendingApprovals.length > 0 || pendingUserInputs.length > 0,
+          requestPending: pendingApprovals.length > 0 || forkQuestions.forms.length > 0, // fork: inbox
           recovery: activeThreadShell.limitRecovery ?? null,
           snoozedUntil: activeThreadShell.snoozedUntil,
           timestampFormat,
@@ -3253,7 +3260,8 @@ export default function ChatView(props: ChatViewProps) {
       // A queued-message edit, question answer, active dictation, or resolving attachment owns the composer.
       composerEmpty:
         !queuedRunEdit.isEditing &&
-        pendingUserInputs.length === 0 &&
+        forkQuestions.forms.length === 0 &&
+        !forkQuestions.holdsReply() && // fork: inbox
         !composerHasNonPromptContent &&
         countPreparingComposerImages(composerDraftTargetKey) === 0 &&
         !pendingDraftWork.has(composerDraftTargetKey) &&
@@ -3470,6 +3478,10 @@ export default function ChatView(props: ChatViewProps) {
     if (compactDisabled) return;
     void sendStandaloneCommand("/compact", gt`Failed to compact context.`);
   };
+  // fork: settle-command
+  const formOpen = activePendingApproval !== null || pendingUserInputs.length > 0;
+  const noSettle = embedded || formOpen || queuedRunEdit.isEditing;
+  const settleThreadCommand = useForkSettle(activeThreadRef, noSettle ? null : activeThreadShell);
 
   const {
     getModelDisabledReason,
@@ -3560,6 +3572,7 @@ export default function ChatView(props: ChatViewProps) {
     panelAnimationsActive,
     panelAnimationDurationMs,
     keepFullHistory,
+    onSettleThread: settleThreadCommand, // fork: settle-command
     freshSessionAvailable: freshSessionCommandAvailable,
     resumeCompactionTokens,
     usageLimitsKey,
@@ -3614,7 +3627,9 @@ export default function ChatView(props: ChatViewProps) {
   ) => {
     void onSend(undefined, "auto", "foreground", { annotation, image });
   };
-  const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
+  // fork: inbox. An empty reply gives way to what only a message can carry.
+  const sendPreviewAnnotationStable = useReleasingReply(forkQuestions, sendPreviewAnnotation);
+  const addTerminalContextToDraftStable = useReleasingReply(forkQuestions, addTerminalContextNow);
   const onComposerResumeStable = useStableCallback(onResume);
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
@@ -4151,7 +4166,12 @@ export default function ChatView(props: ChatViewProps) {
               className="relative flex min-h-0 flex-1 flex-col bg-background"
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
-                <ThreadTimeline
+                <ForkThreadTimeline
+                  timeline={ThreadTimeline} // fork: inbox
+                  questions={forkQuestions}
+                  cwd={gitCwd ?? undefined}
+                  supportsQuestionAttachments={supportsQuestionAttachments}
+                  onDismissQuestion={onDismissUserInputStable}
                   pendingApprovals={pendingApprovals}
                   heldApprovalRequestIds={heldApprovalRequestIds}
                   respondingRequestIds={respondingRequestIds}
@@ -4364,6 +4384,11 @@ export default function ChatView(props: ChatViewProps) {
                             ) : null}
                             {!composerMounted ? null : (
                               <ChatComposer
+                                // fork: inbox, settle-command
+                                forkQuestions={forkQuestions}
+                                isServerThread={isServerThread}
+                                onForkTask={onAdvanceActivePendingUserInputStable}
+                                onSettleThread={settleThreadCommand}
                                 canOperateThread={canOperateThread}
                                 reportedModelSelection={reportedModelSelection}
                                 multipleModelSelections={multipleModelSelections}

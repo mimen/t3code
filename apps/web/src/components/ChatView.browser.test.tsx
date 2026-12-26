@@ -242,8 +242,8 @@ it.each(["image only", "text with an image"] as const)(
     await expect.element(page.getByText("Message not sent")).toBeVisible();
     await expect.element(editor).toHaveTextContent("next draft");
     if (kind === "image only") {
-      // With no text there is nothing to copy.
-      expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
+      // fork: live-turn-guard. An image alone can be copied and sent again too.
+      await expect.element(page.getByText("Copy message", { exact: true })).toBeVisible();
       return;
     }
 

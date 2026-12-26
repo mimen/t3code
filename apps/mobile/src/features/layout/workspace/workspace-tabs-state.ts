@@ -1,3 +1,4 @@
+import { forkBotsSearchTab, forkMirrorBotsSearch } from "./forkBotsTabState"; // fork: bots-tab
 import { Atom } from "effect/reactivity";
 import {
   NAVIGATION_TAB_ORDER,
@@ -50,6 +51,7 @@ function emptyTab(): WorkspaceTabState {
 /** The list a workspace page belongs to. */
 export function workspaceTabOf(routeName: string | undefined): WorkspaceTab {
   if (routeName === "Issue") return "issues";
+  if (routeName?.startsWith("ForkInbox")) return "inbox"; // fork: inbox
   return routeName === "PullRequest" ? "pullRequests" : "threads";
 }
 
@@ -61,6 +63,8 @@ export function initialWorkspaceTabsState(
     selectionRevision: 0,
     tabs: {
       threads: emptyTab(),
+      inbox: emptyTab(), // fork: inbox
+      bots: emptyTab(), // fork: bots-tab
       pullRequests: emptyTab(),
       issues: emptyTab(),
       workflows: emptyTab(),
@@ -90,7 +94,7 @@ export function workspaceTabsReducer(
           selectedTab: action.tab,
           selectionRevision: state.selectionRevision + 1,
         };
-  const tab = action.tab ?? state.selectedTab;
+  const tab = forkBotsSearchTab(action.tab ?? state.selectedTab); // fork: bots-tab
   if (tab === "usage" || tab === "workflows") return state;
   const current = state.tabs[tab];
   let next: WorkspaceTabState;
@@ -124,7 +128,7 @@ export function workspaceTabsReducer(
       next = { ...current, scrollOffset: action.offset };
       break;
   }
-  return { ...state, tabs: { ...state.tabs, [tab]: next } };
+  return { ...state, tabs: forkMirrorBotsSearch({ ...state.tabs, [tab]: next }) }; // fork: bots-tab
 }
 
 /**

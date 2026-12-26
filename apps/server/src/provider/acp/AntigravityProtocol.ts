@@ -1500,6 +1500,8 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
   let replyEndsInText = false;
   // That answer is final, so the adapter no longer reports it as a reply a new steer follows.
   let answeredSteer = false;
+  let stepHadTextOrThoughtWithoutTool = false; // fork: live-turn-guard
+  let awaitingOwnToolAfterUsage = false;
   return {
     onSteerQueued: ({ previousPromptSettled, hasPendingSteers, hasAssistantReply }) => {
       if (!replyOpen && !hasPendingSteers && (hasAssistantReply || answeredSteer)) {
@@ -1524,6 +1526,8 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
         replyOpen = false;
         const answered = replyEndsInText;
         replyEndsInText = false;
+        awaitingOwnToolAfterUsage = stepHadTextOrThoughtWithoutTool; // fork: live-turn-guard
+        stepHadTextOrThoughtWithoutTool = false;
         if (hasPendingSteers) return "mark_reply_complete";
         if (!answeringSteer || !answered) return "none";
         answeringSteer = false;
@@ -1540,10 +1544,20 @@ export function createAntigravityPromptSteerBoundary(): AcpPromptSteerBoundary {
       replyOpen = true;
       answeredSteer = false;
       if (update.sessionUpdate === "agent_message_chunk") replyEndsInText = true;
+      if (
+        update.sessionUpdate === "agent_message_chunk" ||
+        update.sessionUpdate === "agent_thought_chunk"
+      )
+        stepHadTextOrThoughtWithoutTool = true; // fork: live-turn-guard
       if (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update") {
         replyEndsInText = false;
+        stepHadTextOrThoughtWithoutTool = false; // fork: live-turn-guard
       }
-      if (!hasCompletedPreSteerReply || !hasPendingSteers) return "none";
+      const ownTool =
+        awaitingOwnToolAfterUsage &&
+        (update.sessionUpdate === "tool_call" || update.sessionUpdate === "tool_call_update"); // fork: live-turn-guard
+      awaitingOwnToolAfterUsage = false;
+      if (!hasCompletedPreSteerReply || !hasPendingSteers || ownTool) return "none"; // fork: live-turn-guard
       answeringSteer = true;
       return "release_deferred";
     },

@@ -34,6 +34,7 @@ import * as GitManager from "./GitManager.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import { withGitActionLease, withGitCheckoutLease } from "../workspace/workspaceLease.ts";
+import type { ForkCheckoutOptions } from "./forkReusedWorktreeGuard.ts"; // fork: live-turn-guard
 
 export class GitWorkflowService extends Context.Service<
   GitWorkflowService,
@@ -76,7 +77,11 @@ export class GitWorkflowService extends Context.Service<
     readonly invalidateStatus: (cwd: string) => Effect.Effect<void, never>;
     /** The checkout's own HEAD file, inside a linked worktree's admin directory when there is one. */
     readonly headPath: (cwd: string) => Effect.Effect<string | null, never>;
-    readonly pullCurrentBranch: (cwd: string) => Effect.Effect<VcsPullResult, GitCommandError>;
+    // fork: live-turn-guard
+    readonly pullCurrentBranch: (
+      cwd: string,
+      options?: ForkCheckoutOptions,
+    ) => Effect.Effect<VcsPullResult, GitCommandError>;
     readonly autoPullDefaultBranch: (
       cwd: string,
       expectedBranch: string,
@@ -93,6 +98,7 @@ export class GitWorkflowService extends Context.Service<
     ) => Effect.Effect<GitResolvePullRequestResult, GitManagerServiceError>;
     readonly preparePullRequestThread: (
       input: GitPreparePullRequestThreadInput,
+      options?: ForkCheckoutOptions, // fork: live-turn-guard
     ) => Effect.Effect<GitPreparePullRequestThreadResult, GitManagerServiceError>;
     readonly listRefs: (
       input: VcsListRefsInput,
@@ -461,11 +467,13 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
           Effect.orElseSucceed(() => null),
         );
     }),
-    pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd) {
+    // fork: live-turn-guard
+    pullCurrentBranch: Effect.fn("GitWorkflowService.pullCurrentBranch")(function (cwd, options) {
       return withPullCheckoutLease(
         "GitWorkflowService.pullCurrentBranch",
         cwd,
-        git.pullCurrentBranch(cwd),
+        // fork: live-turn-guard
+        (options?.beforeCheckout ?? Effect.void).pipe(Effect.andThen(git.pullCurrentBranch(cwd))),
       );
     }),
     autoPullDefaultBranch: Effect.fn("GitWorkflowService.autoPullDefaultBranch")(
@@ -505,7 +513,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
       gitManager.resolvePullRequest,
     ),
     preparePullRequestThread: Effect.fn("GitWorkflowService.preparePullRequestThread")(
-      function (input) {
+      // fork: live-turn-guard
+      function (input, options) {
         return ensureGit("GitWorkflowService.preparePullRequestThread", input.cwd).pipe(
           Effect.flatMap((handle) =>
             input.mode === "local"
@@ -513,7 +522,8 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
                   handle.repository.rootPath,
                   gitManager.preparePullRequestThread(input),
                 )
-              : gitManager.preparePullRequestThread(input),
+              : // fork: live-turn-guard
+                gitManager.preparePullRequestThread(input, options),
           ),
         );
       },

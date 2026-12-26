@@ -1287,7 +1287,8 @@ export const make = Effect.gen(function* () {
 
     const shouldUseDarkColors = yield* electronTheme.shouldUseDarkColors;
     if (yield* Ref.get(desktopState.quitting)) return;
-    const splash = yield* electronWindow.create({
+    // fork: live-turn-guard
+    const splashOptions = {
       width: 360,
       height: 220,
       resizable: false,
@@ -1305,7 +1306,8 @@ export const make = Effect.gen(function* () {
         nodeIntegration: false,
         sandbox: true,
       },
-    });
+    };
+    const splash = yield* electronWindow.create(splashOptions, { auxiliary: true }); // fork: live-turn-guard
     if (yield* Ref.get(desktopState.quitting)) {
       yield* electronWindow.destroyAll;
       return;

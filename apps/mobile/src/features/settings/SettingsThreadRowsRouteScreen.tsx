@@ -1,3 +1,4 @@
+import { ThreadId } from "@t3tools/contracts"; // fork: owner-item
 import {
   changeThreadSwipe,
   hasDefaultThreadSwipes,
@@ -25,6 +26,7 @@ import {
   type SidebarRowItemForm,
   type SidebarRowLayout,
   type SidebarRowToken,
+  forkThreadOwnerIds, // fork: owner-item
 } from "@t3tools/client-runtime/thread-row-layout";
 import {
   previewThreads,
@@ -62,6 +64,8 @@ import { SettingsSection } from "./components/SettingsSection";
 import { ThreadRowLayoutLanes } from "./ThreadRowLayoutLanes";
 
 const SAMPLE_ENVIRONMENT_ID = EnvironmentId.make("thread-rows-sample");
+// fork: owner-item. The preview's first sample thread, which has several owners.
+const SAMPLE_OWNED_THREAD = { id: ThreadId.make("preview-thread-0") };
 const SAMPLE_NOW = Date.parse("2026-01-02T12:00:00Z");
 const HOUR = 3_600_000;
 const FALLBACK_PROVIDER_INSTANCE_ID = ProviderInstanceId.make("codex");
@@ -120,6 +124,7 @@ function useSampleChipContent(): ThreadRowItemContent {
       iconUrl: null,
       nameLabel: null,
     },
+    owners: forkThreadOwnerIds(SAMPLE_OWNED_THREAD), // fork: owner-item
     subagents: 2,
     timeLabel: relativeTime(new Date(SAMPLE_NOW - 3 * HOUR).toISOString(), SAMPLE_NOW, m),
     metrics,

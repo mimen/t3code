@@ -4,6 +4,7 @@ import {
   MessageId,
   PlanId,
   RunId,
+  RuntimeRequestId,
   TurnItemId,
   type OrchestrationV2TurnItem,
   type OrchestrationV2Run,
@@ -251,6 +252,43 @@ describe("V2 thread find", () => {
       assert.include(first.navigation?.map((entry) => entry.entryId) ?? [], "message:29");
       const empty = yield* projection.searchThread({ threadId, query: "absent" });
       assert.deepEqual(empty.navigation, []);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  // fork: inbox
+  it.effect("finds the context and answer on the same decision card", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      const requestId = RuntimeRequestId.make("fork:inbox:demo:0");
+      const id = "item:" + requestId;
+      yield* putItems([
+        {
+          ...item(id, 1, ""),
+          type: "user_input_request",
+          requestId,
+          responseMode: "message",
+          questions: [
+            {
+              id: "decision-1",
+              question: "Which intro?",
+              header: "Concertina arrangement",
+              forkRevision: 1,
+              forkContext: "The **accordion** is louder.",
+              options: [],
+            },
+          ],
+          questionAnswer: {
+            requestId,
+            answers: { "decision-1": "acoustic" },
+            attachmentsByQuestionId: {},
+          },
+        },
+      ]);
+      for (const query of ["accordion", "acoustic", "Concertina arrangement", "Which intro?"]) {
+        const hit = yield* projection.searchThread({ threadId, query });
+        assert.equal(hit.totalMatches, 1);
+        assert.equal(hit.navigation?.[0]?.entryId, id);
+      }
     }).pipe(Effect.provide(layerTest)),
   );
 

@@ -1,3 +1,5 @@
+import type { ForkPaletteBotIdentity } from "@t3tools/client-runtime/state/fork-bot-search"; // fork: bots
+import { forkPaletteBots } from "@t3tools/client-runtime/state/fork-bot-search"; // fork: bots
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   foldSearchQuery,
@@ -14,7 +16,7 @@ import {
   type ThreadSearchSubject,
 } from "@t3tools/shared/paletteSearch";
 
-export interface CommandPaletteItem {
+export interface CommandPaletteItem extends ForkPaletteBotIdentity {
   readonly key: string;
   readonly kind: "action" | "project" | "thread";
   readonly project?: EnvironmentProject;
@@ -47,6 +49,8 @@ export function filterCommandPaletteItems(
   now = Date.now(),
   currentMessageMatches?: ReadonlyMap<string, { readonly quality?: number | undefined }>,
 ): CommandPaletteResult[] {
+  const bots = forkPaletteBots(items, query); // fork: bots
+  if (bots) return bots;
   const actionsOnly = query.startsWith(">");
   const normalizedQuery = foldSearchQuery(actionsOnly ? query.slice(1) : query);
   const candidates = actionsOnly ? items.filter((item) => item.kind === "action") : items;

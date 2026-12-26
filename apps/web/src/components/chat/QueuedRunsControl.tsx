@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment"; // fork: live-turn-guard
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -41,7 +41,8 @@ import {
 import * as DateTime from "effect/DateTime";
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { useId, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
+import { useId, useImperativeHandle, useState, type ReactNode, type Ref } from "react"; // fork: live-turn-guard
+import { useForkQueuedRunsThreadState } from "./forkQueuedRunsThreadState"; // fork: live-turn-guard
 
 import { useAssetUrls } from "../../assets/assetUrls";
 import { threadEnvironment } from "../../state/threads";
@@ -129,10 +130,11 @@ export function QueuedRunsControl({
   const resume = useAtomCommand(threadEnvironment.resumeThreadQueue);
   const cancel = useAtomCommand(threadEnvironment.cancelQueuedRun);
   const reorder = useAtomCommand(threadEnvironment.reorderQueuedRun);
-  const [showAll, setShowAll] = useState(false);
   const queueListId = useId();
-  const [busyRunId, setBusyRunId] = useState<RunId | null>(null);
-  const steerInFlightRef = useRef(false);
+  // fork: live-turn-guard
+  const threadKey = scopedThreadKey(scopeThreadRef(props.environmentId, props.threadId));
+  const queueState = useForkQueuedRunsThreadState(threadKey);
+  const { showAll, setShowAll, busyRunId } = queueState;
   // Run-only acknowledgements can resurrect pending rows after cancellation or startup.
   const acknowledgedMessageIds = new Set((projection?.messages ?? []).map((message) => message.id));
   const queuedImageAttachmentResources = queuedImageResources(projection);
@@ -201,9 +203,11 @@ export function QueuedRunsControl({
     const startsOwnTurn = queued.some(
       (entry) => entry.run.id === queuedRunId && entry.startsOwnTurn,
     );
-    if (!canSendRun(startsOwnTurn) || steerInFlightRef.current) return;
-    steerInFlightRef.current = true;
-    setBusyRunId(queuedRunId);
+    // fork: live-turn-guard
+    const targetKey = threadKey;
+    if (!canSendRun(startsOwnTurn) || queueState.isSteerInFlight(targetKey)) return;
+    queueState.setSteerInFlight(targetKey, true);
+    queueState.setBusyRunIdForThread(targetKey, queuedRunId);
     const result = workflow?.canSendNow
       ? await resume({
           environmentId: props.environmentId,
@@ -215,8 +219,9 @@ export function QueuedRunsControl({
             input: { threadId: props.threadId, queuedRunId, targetRunId: activeRun.id },
           })
         : null;
-    steerInFlightRef.current = false;
-    setBusyRunId(null);
+    // fork: live-turn-guard
+    queueState.setSteerInFlight(targetKey, false);
+    queueState.setBusyRunIdForThread(targetKey, null);
     if (result?._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add({
@@ -273,12 +278,13 @@ export function QueuedRunsControl({
   if (items.length === 0) return null;
 
   const remove = async (runId: RunId) => {
-    setBusyRunId(runId);
+    const targetKey = threadKey; // fork: live-turn-guard
+    queueState.setBusyRunIdForThread(targetKey, runId);
     await cancel({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId },
     });
-    setBusyRunId(null);
+    queueState.setBusyRunIdForThread(targetKey, null); // fork: live-turn-guard
   };
 
   const collapsible = items.length > QUEUE_VISIBLE_ROWS;
@@ -286,12 +292,13 @@ export function QueuedRunsControl({
 
   const move = async (runId: RunId, beforeRunId: RunId | null, expand: boolean) => {
     if (expand) setShowAll(true);
-    setBusyRunId(runId);
+    const targetKey = threadKey; // fork: live-turn-guard
+    queueState.setBusyRunIdForThread(targetKey, runId);
     const result = await reorder({
       environmentId: props.environmentId,
       input: { threadId: props.threadId, runId, beforeRunId },
     });
-    setBusyRunId(null);
+    queueState.setBusyRunIdForThread(targetKey, null); // fork: live-turn-guard
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       toastManager.add({
         type: "error",

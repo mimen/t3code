@@ -24,6 +24,7 @@ import { useOpenPullRequest } from "../../native/useOpenPullRequest";
 import { useAssetUrlState, useRefreshAssetUrl } from "../../state/assets";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { webViewDecelerationRate } from "../../lib/webViewDecelerationRate";
+import { FORK_PAGE_HEIGHT_SCRIPT, readForkPageHeight, useForkPageHeight } from "./forkPageHeight"; // fork: inbox
 
 const ROW_BOTTOM_MARGIN = 8;
 const ACTION_ROW_HEIGHT = 32;
@@ -99,6 +100,7 @@ export function HtmlRenderWebView(props: {
   readonly title: string;
   readonly nested: boolean;
   readonly onLoadError?: () => void;
+  readonly onForkPageHeight?: ((height: number) => void) | undefined; // fork: inbox
 }) {
   const theme = useHtmlRenderTheme();
   const openLink = useOpenPullRequest();
@@ -177,7 +179,9 @@ export function HtmlRenderWebView(props: {
         onRenderProcessGone={restart}
         injectedJavaScript={
           props.nested
-            ? OVERFLOW_SCRIPT + HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
+            ? OVERFLOW_SCRIPT +
+              (props.onForkPageHeight ? FORK_PAGE_HEIGHT_SCRIPT : "") + // fork: inbox
+              HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
             : HTML_RENDER_NATIVE_OPEN_IMAGE_SCRIPT
         }
         onMessage={(event: WebViewMessageEvent) => {
@@ -187,6 +191,9 @@ export function HtmlRenderWebView(props: {
             setPreview(image);
             return;
           }
+          // fork: inbox
+          const pageHeight = readForkPageHeight(message);
+          if (pageHeight !== null) return props.onForkPageHeight?.(pageHeight);
           const next = props.nested ? readOverflowMessage(message) : null;
           if (next !== null) setOverflow(next);
         }}
@@ -207,11 +214,16 @@ export function ThreadHtmlRender(props: {
   readonly render: HtmlRenderReference;
   readonly frameWidth: number;
   readonly iconColor: ColorValue;
+  /** fork: inbox. The page is what the screen is for: as tall as it needs, with no way to enlarge it. */
+  readonly forkPage?: boolean;
 }) {
   const gt = useGT();
   const navigation = useNavigation();
   const { attachmentId, title } = props.render;
-  const height = htmlRenderFrameHeight(props.render, props.frameWidth);
+  const forkPageHeight = useForkPageHeight(); // fork: inbox
+  const height = props.forkPage
+    ? forkPageHeight.height
+    : htmlRenderFrameHeight(props.render, props.frameWidth);
   const fileName = htmlRenderFileName(title);
   const resource = {
     _tag: "attachment" as const,
@@ -243,8 +255,11 @@ export function ThreadHtmlRender(props: {
 
   return (
     <View style={{ marginBottom: ROW_BOTTOM_MARGIN }}>
-      <View style={{ height: ACTION_ROW_HEIGHT }} className="flex-row items-start justify-end">
-        {uri !== null && !failed ? (
+      <View
+        style={{ height: props.forkPage ? 0 : ACTION_ROW_HEIGHT }}
+        className="flex-row items-start justify-end"
+      >
+        {!props.forkPage && uri !== null && !failed ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={gt`Open ${{ title }}`}
@@ -279,6 +294,7 @@ export function ThreadHtmlRender(props: {
             title={title}
             nested
             onLoadError={handleLoadError}
+            onForkPageHeight={props.forkPage ? forkPageHeight.report : undefined} // fork: inbox
           />
         ) : failed || asset._tag === "Failure" ? (
           <Pressable

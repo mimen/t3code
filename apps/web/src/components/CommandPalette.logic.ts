@@ -1,3 +1,4 @@
+import type { ForkPaletteBot } from "@t3tools/client-runtime/state/fork-bot-search"; // fork: bots
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import {
   foldSearchQuery,
@@ -233,6 +234,7 @@ export interface CommandPaletteItem {
   /** Thread rows rank by this, with use history, instead of by `searchTerms`. */
   readonly threadSearch?: ThreadSearchSubject;
   readonly threadRef?: ScopedThreadRef;
+  readonly forkBot?: ForkPaletteBot; // fork: bots
   /** Shown in place of the description when the match is not in the title. */
   readonly matchHint?: SearchMatchHint;
   readonly icon: ReactNode;
@@ -585,7 +587,10 @@ function scorePaletteItem(
   now: number,
   options: { readonly typos: boolean },
 ) {
-  if (item.threadSearch) return scoreThreadSearch(normalizedQuery, item.threadSearch, now, options);
+  if (item.threadSearch) {
+    const match = scoreThreadSearch(normalizedQuery, item.threadSearch, now, options);
+    if (match || !item.forkBot) return match; // fork: bots also match their file and team names.
+  }
   // The title names the item; search terms are keywords. Ranges index the
   // first term, so they only highlight a title that is that term.
   const name = typeof item.title === "string" ? item.title : item.searchTitle;

@@ -354,6 +354,16 @@ export declare class T3UIKit extends HybridObject {
   setAndroidNavigationStyle(style: string): void;
 
   /**
+   * fork: inbox. Off, the navigation controller around `view` no longer starts the back swipe of
+   * iOS 26 from the content, and the view's own pans wait for the one from the screen edge. On
+   * again, it is as the system has it. Android does nothing.
+   */
+  setContentBackSwipe(view: View, enabled: boolean): void;
+
+  /** fork: inbox. Reduce Motion on iOS. False on Android, where animations already follow the system. */
+  prefersReducedMotion(): boolean;
+
+  /**
    * iOS hardware/chrome posture: `"phone"`, `"pad"`, `"duo-folded"`, `"duo-unfolded-portrait"`,
    * or `"duo-unfolded-landscape"`. Android always reports `"phone"`.
    */

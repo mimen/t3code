@@ -47,10 +47,25 @@ export function AttachButton(props: {
   /** Without server config only photos can be offered. */
   readonly supportsFiles: boolean;
   readonly onPick: (source: "media" | "camera" | "files") => void;
+  readonly onSqueeze?: () => void; // fork: questions-button
 }) {
   const theme = useTheme();
   const m = useMessages();
-  const items = props.supportsFiles ? [...MEDIA_MENU, FILES_MENU_ITEM] : MEDIA_MENU;
+  const items = [
+    ...MEDIA_MENU,
+    ...(props.onSqueeze
+      ? [
+          {
+            id: "squeeze",
+            title: msg("Squeeze thread"),
+            group: "thread",
+            on: false,
+            systemImage: "drop",
+          } as const,
+        ]
+      : []), // fork: questions-button
+    ...(props.supportsFiles ? [FILES_MENU_ITEM] : []),
+  ];
   return (
     <View
       layout={{
@@ -72,7 +87,8 @@ export function AttachButton(props: {
           }))}
           onSelect={(id) => {
             const item = items.find((candidate) => candidate.id === id);
-            if (item !== undefined) props.onPick(item.id);
+            if (item?.id === "squeeze") props.onSqueeze?.(); // fork: questions-button
+            else if (item !== undefined) props.onPick(item.id);
           }}
         />
       ) : null}

@@ -564,6 +564,7 @@ function ComposerThreadContextChip(props: { record: ThreadContextRecord }) {
   const linkedEnvironments = useLinkedEnvironments(environmentId);
   return (
     <ThreadContextChip
+      composer // fork: bots
       record={props.record}
       unreadable={
         environmentId !== null &&

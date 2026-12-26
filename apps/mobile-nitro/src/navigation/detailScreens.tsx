@@ -1,3 +1,8 @@
+import { InboxHistoryScreen } from "../features/inbox/InboxHistoryScreen.tsx"; // fork: inbox
+import { InboxItemScreen } from "../features/inbox/InboxItemScreen.tsx"; // fork: inbox
+import { InboxScreen } from "../features/inbox/InboxScreen.tsx"; // fork: inbox
+import { InboxUpdatesScreen } from "../features/inbox/InboxUpdatesScreen.tsx"; // fork: inbox
+import { TodayScreen } from "../features/inbox/TodayScreen.tsx"; // fork: today
 import { msg } from "gt-i18n";
 import { createStackNavigator } from "nitro-ui-navigation";
 
@@ -343,6 +348,33 @@ export function detailScreens(m: MessageResolver) {
         options={({ route }) => ({
           title: route.params.title ?? m(msg`Thread on ${{ label: route.params.label }}`),
         })}
+      />
+      {/* fork: today */}
+      <DetailStack.Screen
+        name="ForkToday"
+        component={TodayScreen}
+        options={{ title: m(msg("Today")) }}
+      />
+      {/* fork: inbox */}
+      <DetailStack.Screen
+        name="ForkInbox"
+        component={InboxScreen}
+        options={{ title: m(msg("Inbox")) }}
+      />
+      <DetailStack.Screen
+        name="ForkInboxItem"
+        component={InboxItemScreen}
+        options={{ title: m(msg("Inbox")) }}
+      />
+      <DetailStack.Screen
+        name="ForkInboxUpdates"
+        component={InboxUpdatesScreen}
+        options={{ title: m(msg("Updates")) }}
+      />
+      <DetailStack.Screen
+        name="ForkInboxHistory"
+        component={InboxHistoryScreen}
+        options={{ title: m(msg("History")) }}
       />
       <DetailStack.Screen
         name="Issue"

@@ -67,6 +67,9 @@ import {
 } from "../../threadAccess.ts";
 import { ThreadToolkit } from "../thread/tools.ts";
 import { ProjectToolkit } from "./tools.ts";
+import { withOneShotContext } from "@t3tools/shared/forkOneShot"; // fork: one-shot
+import { moveProjectHandlers } from "./forkMoveProject.ts"; // fork: thread-project-move
+import { forkOwnLaunchedThreads } from "../../forkThreadOwners.ts"; // fork: bots
 
 const isAboveCeilingError = Schema.is(OrchestratorRuntimeModeAboveCeilingError);
 
@@ -651,6 +654,8 @@ const launchesThread = McpToolAccess.startsThreads(
                   : {}),
                 text: input.message ?? "",
                 attachments,
+                // fork: one-shot
+                ...(input.settleWhenDone ? { context: withOneShotContext(undefined) } : {}),
                 ...(input.outputSchema === undefined ? {} : { outputSchema: input.outputSchema }),
               },
             }),
@@ -689,6 +694,7 @@ const launchesThread = McpToolAccess.startsThreads(
       );
       const thread = result.projection.thread;
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
+      yield* forkOwnLaunchedThreads([thread.id]); // fork: bots
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.
       if (caller !== undefined && !replaying && !result.resumed)
@@ -951,6 +957,7 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
     // registered workspace is still refused.
     { linkedCallers: "allowed" },
   ),
+  ...moveProjectHandlers, // fork: thread-project-move
   t3_project_update: McpToolAccess.writesEnvironment((input) =>
     Effect.gen(function* () {
       const projects = yield* Project.ProjectService;

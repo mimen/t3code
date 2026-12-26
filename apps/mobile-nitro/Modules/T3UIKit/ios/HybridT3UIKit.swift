@@ -96,6 +96,52 @@ final class HybridT3UIKit: HybridT3UIKitSpec {
     }
   }
 
+  /// fork: inbox. Kept here, since a page on its way out no longer finds its controller.
+  @MainActor private static weak var quietNavigation: UINavigationController?
+  @MainActor private static var backSwipeTurn = 0
+
+  func setContentBackSwipe(view: any HybridViewSpec, enabled: Bool) throws {
+    let target = view.view
+    MainActor.assumeIsolated {
+      Self.backSwipeTurn += 1
+      if enabled {
+        if #available(iOS 26.0, *) {
+          Self.quietNavigation?.interactiveContentPopGestureRecognizer?.isEnabled = true
+        }
+        Self.quietNavigation = nil
+        return
+      }
+      Self.quietContentBackSwipe(around: target, turn: Self.backSwipeTurn, tries: 10)
+    }
+  }
+
+  /// A page that is being pushed joins its controller a moment after React drew it.
+  @MainActor private static func quietContentBackSwipe(around view: UIView, turn: Int, tries: Int) {
+    guard turn == backSwipeTurn else { return }
+    var responder: UIResponder? = view.next
+    while let current = responder, !(current is UINavigationController) { responder = current.next }
+    guard let navigation = responder as? UINavigationController else {
+      guard tries > 0 else { return }
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak view] in
+        guard let view else { return }
+        quietContentBackSwipe(around: view, turn: turn, tries: tries - 1)
+      }
+      return
+    }
+    quietNavigation = navigation
+    if #available(iOS 26.0, *) {
+      navigation.interactiveContentPopGestureRecognizer?.isEnabled = false
+    }
+    guard let edge = navigation.interactivePopGestureRecognizer else { return }
+    for case let pan as UIPanGestureRecognizer in view.gestureRecognizers ?? [] {
+      pan.require(toFail: edge)
+    }
+  }
+
+  func prefersReducedMotion() throws -> Bool {
+    MainActor.assumeIsolated { UIAccessibility.isReduceMotionEnabled }
+  }
+
   func chromePosture() throws -> String {
     MainActor.assumeIsolated { ComposeTab.currentPosture() }
   }

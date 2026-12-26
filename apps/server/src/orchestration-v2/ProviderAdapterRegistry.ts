@@ -12,6 +12,9 @@ import * as Scope from "effect/Scope";
 
 import * as ModelManifest from "../provider/ModelManifest.ts";
 import { brokenRuntimeError } from "../provider/providerCompatibility.ts";
+import * as Option from "effect/Option"; // fork: live-turn-guard
+import * as ServerConfig from "../config.ts"; // fork: live-turn-guard
+import { isLiveProviderDisabled, LIVE_PROVIDERS_DISABLED_MESSAGE } from "../forkLiveTurnGuard.ts"; // fork: live-turn-guard
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import { ProviderAdapterDriverCreateError } from "@t3tools/provider-core/server/adapterDriver";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -74,6 +77,9 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
   Effect.gen(function* () {
     const instances = yield* ProviderInstanceRegistry.ProviderInstanceRegistry;
     const manifest = yield* ModelManifest.ModelManifest;
+    const serverConfig = Option.getOrUndefined(
+      yield* Effect.serviceOption(ServerConfig.ServerConfig),
+    ); // fork: live-turn-guard
     return ProviderAdapterRegistryV2.of({
       get: Effect.fn("ProviderAdapterRegistryV2.get")(function (instanceId) {
         return instances.getInstance(instanceId).pipe(
@@ -99,6 +105,16 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
             return Effect.succeed({
               ...adapter,
               openSession: (input) => {
+                // fork: live-turn-guard
+                if (isLiveProviderDisabled(adapter.driver, serverConfig)) {
+                  return Effect.fail(
+                    new ProviderAdapter.ProviderAdapterOpenSessionError({
+                      driver: adapter.driver,
+                      providerSessionId: input.providerSessionId,
+                      cause: LIVE_PROVIDERS_DISABLED_MESSAGE,
+                    }),
+                  );
+                }
                 const open = Effect.gen(function* () {
                   if (!adapter.checksVersionAtHandshake) {
                     let refused = yield* refuseBroken(yield* instance.snapshot.getSnapshot);

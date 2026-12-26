@@ -408,6 +408,32 @@ export function openAppLink(link: AppLink): void {
     case "chats":
       container.navigate("Tabs", { screen: hasTab("Chats") ? "Chats" : "SettingsTab" });
       return;
+    // fork: today
+    case "today":
+      return showDetailInTab(
+        hasTab("Chats") ? "Chats" : "SettingsTab",
+        { name: "ForkToday", params: { view: link.view } },
+        [],
+        (route) => route.name === "ForkToday" && routeParams(route).view === link.view,
+      );
+    // fork: inbox
+    case "inbox": {
+      const tab = hasTab("Chats") ? "Chats" : "SettingsTab";
+      const { item } = link;
+      const stack = stackOf(tab);
+      const top = stack && topOf(stack);
+      if (item && top?.name === "ForkInboxItem" && !routeParams(top).past) {
+        // An answer taken back opens on the page that moved on from it.
+        container.navigate("Tabs", { screen: tab });
+        container.dispatch({ type: "SET_PARAMS", payload: { params: { item } }, source: top.key });
+        return;
+      }
+      const page = { name: "ForkInboxItem", params: { item } };
+      if (item && top?.name === "ForkInbox") return pushInTab(tab, [page], () => false);
+      return showDetailInTab(tab, { name: "ForkInbox" }, item ? [page] : [], (route) =>
+        item ? routeParams(route).item === item : route.name === "ForkInbox",
+      );
+    }
     case "usage":
       container.navigate("Tabs", { screen: hasTab("UsageTab") ? "UsageTab" : "SettingsTab" });
       return;

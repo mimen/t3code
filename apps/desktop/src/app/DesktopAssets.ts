@@ -5,6 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { BRAND_ASSET_PATHS } from "../../../../scripts/lib/brand-assets.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 
 export interface DesktopIconPaths {
@@ -61,16 +62,17 @@ const resolveResourcePath = Effect.fn("desktop.assets.resolveResourcePath")(func
   return Option.none<string>();
 });
 
+// fork: branding. Use the same source for unpackaged and packaged clients.
 const sourceTreeIconFileNames = {
   dev: {
-    ico: "blueprint-windows.ico",
-    macPng: "blueprint-macos-1024.png",
-    universalPng: "blueprint-universal-1024.png",
+    ico: BRAND_ASSET_PATHS.developmentWindowsIconIco,
+    macPng: BRAND_ASSET_PATHS.developmentDesktopIconPng,
+    universalPng: BRAND_ASSET_PATHS.developmentUniversalIconPng,
   },
   prod: {
-    ico: "t3-black-windows.ico",
-    macPng: "black-macos-1024.png",
-    universalPng: "black-universal-1024.png",
+    ico: BRAND_ASSET_PATHS.productionWindowsIconIco,
+    macPng: BRAND_ASSET_PATHS.productionMacIconPng,
+    universalPng: BRAND_ASSET_PATHS.productionLinuxIconPng,
   },
 } as const;
 
@@ -87,7 +89,7 @@ function resolveSourceTreeIconPath(
       : environment.platform === "darwin"
         ? fileNames.macPng
         : fileNames.universalPng;
-  return environment.path.join(environment.rootDir, "assets", brand, fileName);
+  return environment.path.join(environment.rootDir, fileName);
 }
 
 const resolveIconPath = Effect.fn("desktop.assets.resolveIconPath")(function* (

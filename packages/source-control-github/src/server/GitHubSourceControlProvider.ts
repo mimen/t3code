@@ -39,6 +39,7 @@ import * as GitHubRest from "./GitHubRest.ts";
 import * as GitHubRequestPolicy from "./GitHubRequestPolicy.ts";
 import * as GitHubChangeRequestTemplate from "./gitHubChangeRequestTemplate.ts";
 import * as GitHubGraphQlClient from "./gitHubGraphQlClient.ts";
+import { resolveForkDefaultOrigin } from "./forkDefaultOrigin.ts";
 import {
   normalizeGitHubPullRequestRecord,
   type NormalizedGitHubPullRequestRecord,
@@ -618,10 +619,22 @@ export const make = Effect.gen(function* () {
       gitRead(cwd, ["config", "--get-regexp", "^remote\\..*\\.gh-resolved$"]),
     ]).pipe(
       Effect.orElseSucceed(() => [null, null] as const),
-      Effect.map(([remotes, resolved]) => ({
-        remotes: remotes?.exitCode === 0 ? remotes.stdout : "",
-        resolved: resolved?.exitCode === 0 ? resolved.stdout : "",
-      })),
+      Effect.flatMap(([remotes, resolved]) => {
+        const remotesStdout = remotes?.exitCode === 0 ? remotes.stdout : "";
+        const resolvedStdout = resolved?.exitCode === 0 ? resolved.stdout : "";
+        // fork: default unmarked FORK.md checkouts to origin so PR tools never hit upstream
+        return resolveForkDefaultOrigin({
+          cwd,
+          remotes: remotesStdout,
+          resolved: resolvedStdout,
+          fileSystem,
+        }).pipe(
+          Effect.map((effectiveResolved) => ({
+            remotes: remotesStdout,
+            resolved: effectiveResolved,
+          })),
+        );
+      }),
     );
 
   const resolveRepository = Effect.fn("GitHubSourceControlProvider.resolveRepository")(

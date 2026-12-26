@@ -54,6 +54,12 @@ import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { SidebarPointerSensor } from "../Sidebar.pointer";
 import { SidebarThreadRow } from "../sidebar/SidebarThreadRow";
 import {
+  FORK_BOT_ITEM_ICONS,
+  saveEditedForkLayout,
+  useEditedLayout,
+  useForkRowLayoutTarget,
+} from "./forkRowLayoutTarget"; // fork: bots
+import {
   previewThreads,
   seededPreviewRandom,
 } from "@t3tools/client-runtime/thread-row-preview-threads";
@@ -109,6 +115,7 @@ import { SettingResetButton, SettingsRow } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 
 function saveLayout(layout: SidebarRowLayout) {
+  if (saveEditedForkLayout(layout)) return; // fork: bots
   updateClientSettings({
     sidebarRowLayout: storedSidebarRowLayout(layout),
     sidebarRowLayoutSetAt: localSidebarRowLayoutSetAt(),
@@ -117,8 +124,13 @@ function saveLayout(layout: SidebarRowLayout) {
 
 function useItemLabel() {
   const m = useMessages();
+  const target = useForkRowLayoutTarget(); // fork: bots
   return (id: SidebarRowItemId) =>
-    m(SIDEBAR_ROW_ITEMS.find((item) => item.id === id)?.label ?? SIDEBAR_ROW_ITEMS[0].label);
+    m(
+      target?.label(id) ?? // fork: bots
+        SIDEBAR_ROW_ITEMS.find((item) => item.id === id)?.label ??
+        SIDEBAR_ROW_ITEMS[0].label,
+    );
 }
 
 export function SidebarRowLayoutRow() {
@@ -192,16 +204,14 @@ export function SidebarRowLayoutRow() {
 
 const LINES = ["top", "middle", "bottom", "hidden"] as const;
 
-function SidebarRowLayoutEditor({
+export function SidebarRowLayoutEditor({
   sensorRef,
 }: {
   sensorRef: RefObject<SidebarPointerSensor | null>;
 }) {
   const gt = useGT();
   const label = useItemLabel();
-  const layout = resolveSidebarRowLayout(
-    useClientSettings((settings) => settings.sidebarRowLayout),
-  );
+  const { layout, Preview } = useEditedLayout(PreviewSidebar); // fork: bots
   // Nothing moves while dragging: an insertion mark shows the drop spot, and the layout changes once
   // on drop. Positions are measured when the drag starts so the mark cannot shift its own target.
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -383,7 +393,7 @@ function SidebarRowLayoutEditor({
           {announcement}
         </div>
         <section className="flex flex-col gap-2">
-          <PreviewSidebar layout={layout} />
+          <Preview layout={layout} /* fork: bots */ />
         </section>
         <section className="flex flex-col gap-2">
           <div className="flex items-center justify-between gap-2">
@@ -859,6 +869,7 @@ const ITEM_ICONS: Record<Exclude<SidebarRowItemId, "spacer">, typeof TypeIcon> =
   issues: IssueGlyph.issue,
   agents: CpuIcon,
   time: ClockIcon,
+  ...FORK_BOT_ITEM_ICONS, // fork: bots
 };
 
 function ItemFace(props: { token: SidebarRowToken }) {

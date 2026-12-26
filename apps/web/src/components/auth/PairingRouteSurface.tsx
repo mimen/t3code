@@ -89,6 +89,21 @@ export function PairingRouteSurface({
     autoSubmit(autoPairToken);
   }, [autoPairToken]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: pairing-hash. Listens for hashchange: a pairing link opened in a tab already on /pair never remounts the route.
+  useEffect(() => {
+    const submitTokenFromHash = () => {
+      const token = peekPairingTokenFromUrl();
+      if (!token) {
+        return;
+      }
+      stripPairingTokenFromUrl();
+      setCredential(token);
+      autoSubmit(token);
+    };
+    window.addEventListener("hashchange", submitTokenFromHash);
+    return () => window.removeEventListener("hashchange", submitTokenFromHash);
+  }, []);
+
   return (
     <StandalonePage>
       <StandalonePageHeader

@@ -10,6 +10,7 @@ import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
 import { useFloatingWorkspaceTabs, useSidebarWorkspaceTabs } from "./useSystemWorkspaceTabBar";
 import { useWorkspaceCompose } from "./useWorkspaceCompose";
 import { useAdaptiveWorkspaceLayout } from "../adaptive-workspace-context";
+import { ForkTabBar } from "./ForkTabBar"; // fork: inbox
 
 const NativeSidebarTabBar = requireNativeView<
   ViewProps & {
@@ -67,7 +68,8 @@ export function WorkspaceTabDock(props: { readonly placement: "column" | "window
         ...(width === undefined ? { right: 0 } : { width }),
       }}
     >
-      <NativeSidebarTabBar
+      <ForkTabBar
+        native={NativeSidebarTabBar} // fork: inbox
         key={tabBarKey}
         tabs={tabs}
         selectedTab={selectedNavigationTab(

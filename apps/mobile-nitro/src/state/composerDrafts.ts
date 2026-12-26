@@ -40,6 +40,7 @@ const state = Atom.make<{
   readonly drafts: Readonly<Record<string, ComposerDraft>>;
   readonly ready: boolean;
 }>({ drafts: {}, ready: false }).pipe(Atom.keepAlive, Atom.withLabel("nitro:composer-drafts"));
+export { state as forkComposerDraftsAtom }; // fork: inbox
 
 let loading: Promise<void> | undefined;
 let writes: Promise<void> = Promise.resolve();

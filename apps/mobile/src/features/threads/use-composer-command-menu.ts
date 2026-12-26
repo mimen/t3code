@@ -126,6 +126,7 @@ export function buildComposerSlashCommandItems(
     readonly hasThread: boolean;
     readonly hasCompactableConversation?: boolean;
     readonly offersUsageLimits?: boolean;
+    readonly offersSettle?: boolean; // fork: settle-command
     /** T3's `/clear` replaces the provider's, which would clear a session T3 still treats as live. */
     readonly offersFreshSession?: boolean;
     readonly offersSideChat?: boolean;
@@ -173,9 +174,19 @@ export function buildComposerSlashCommandItems(
       description: resolve(msg("Start a fresh session")),
     });
   }
+  if (input.offersSettle && "settle".includes(query)) {
+    items.push({
+      id: "cmd:settle",
+      type: "slash-command",
+      command: "settle",
+      label: "/settle",
+      description: resolve(msg("Settle this thread")),
+    });
+  }
   for (const command of input.selectedProviderStatus?.slashCommands ?? []) {
     if (!command.name.toLowerCase().includes(query)) continue;
     if (command.name === "clear" && input.offersFreshSession) continue;
+    if (command.name === "settle" && input.offersSettle) continue;
     if (command.name === "compact" && !input.hasCompactableConversation) continue;
     if (command.name === USAGE_LIMITS_COMMAND.name && input.offersUsageLimits && !input.hasThread) {
       continue;
@@ -281,6 +292,7 @@ export function useComposerCommandMenu({
   hasCompactableConversation,
   offersUsageLimits = false,
   enabled = true,
+  onSettleThread, // fork: settle-command
   onChangeDraftMessage,
   onUsageLimits,
   onOpenModelPicker,
@@ -307,6 +319,8 @@ export function useComposerCommandMenu({
   readonly hasCompactableConversation: boolean;
   readonly offersUsageLimits?: boolean;
   readonly enabled?: boolean;
+  /** fork: settle-command. Absent where `/settle` is unavailable. */
+  readonly onSettleThread?: (() => void) | undefined;
   readonly onChangeDraftMessage: (value: string) => void;
   readonly onUsageLimits?: () => void;
   /** `/model` opens this picker instead of inserting text. */
@@ -422,6 +436,7 @@ export function useComposerCommandMenu({
           atMessageStart: isTriggerAtPromptStart(draftMessage, trigger),
           hasThread,
           hasCompactableConversation,
+          offersSettle: onSettleThread !== undefined, // fork: settle-command
           offersUsageLimits,
           offersFreshSession: onFreshSession !== undefined,
           offersSideChat,
@@ -725,6 +740,10 @@ export function useComposerCommandMenu({
     }
     if (item.type === "slash-command" && item.command === "clear" && onFreshSession) {
       clearTriggerThen(onFreshSession);
+      return;
+    }
+    if (item.type === "slash-command" && item.command === "settle" && onSettleThread) {
+      clearTriggerThen(onSettleThread);
       return;
     }
     if (

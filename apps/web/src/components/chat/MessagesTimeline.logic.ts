@@ -1,3 +1,5 @@
+import { isForkInboxEntry, isForkQuestionEntry } from "./forkQuestionRows"; // fork: inbox
+import { selectOpenQuestionReplyIds } from "@t3tools/client-runtime/turn-fold-replies"; // fork: inbox
 import * as DateTime from "effect/DateTime";
 import { type M, mSource, msg, plural, part } from "gt-react";
 import {
@@ -1433,6 +1435,8 @@ function deriveTurnFolds(input: {
       if (!isCompaction && index > terminalEntryIndex && !isFoldableTrailingActivity) {
         continue;
       }
+      if (entry.kind === "work" && entry.entry.forkLinkedWork) continue; // fork: inbox
+      if (entry.kind === "work" && isForkQuestionEntry(entry.entry)) continue; // fork: inbox
       if (
         entry.id === visibleCompactionId ||
         timelineEntryIsPersistentResourceCard(entry) ||
@@ -1713,6 +1717,7 @@ function workShownAsFinalAnswerOnly(
   return (
     (item?.type === "approval_request" &&
       pendingApprovalRequestIds?.has(item.requestId) === true) ||
+    isForkInboxEntry(work) || // fork: inbox
     work.questionAnswer !== undefined ||
     timelineEntryIsCompaction(entry) ||
     timelineEntryStartsResponse(entry) ||
@@ -1806,6 +1811,9 @@ function timelineRowEntries(
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
+    const questionReplyIds = selectOpenQuestionReplyIds(
+      entries.flatMap((entry) => timelineEntryToTurnFoldReplyEntry(entry) ?? []),
+    ); // fork: inbox
     shown = entries.filter((entry, index) => {
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
@@ -1815,6 +1823,7 @@ function timelineRowEntries(
         message.role !== "assistant" ||
         message.id === input.revealedMessageId ||
         steerAnswerIds.has(message.id) ||
+        questionReplyIds.has(entry.id) || // fork: inbox
         retainedReplyIds.has(entry.id) ||
         ((terminalIds.has(message.id) || foldRetainedIds.has(entry.id)) &&
           index < answeringFrom &&
@@ -1825,6 +1834,7 @@ function timelineRowEntries(
     shown = entries.filter(
       (entry) =>
         entry.kind !== "work" ||
+        entry.entry.forkLinkedWork || // fork: inbox
         !workEntryHiddenByToolCallVisibility(entry.entry, visibility) ||
         // Keep deferred-turn anchors so their fold stays reachable even when tool calls are hidden.
         entry.entry.projectedItem?.item.deferredWork?.deferredTurn === true,

@@ -5,6 +5,8 @@
   "exports": {
     "./directoryEntries": "./src/directoryEntries.ts",
     "./read-aloud": "./src/readAloud.ts",
+    "./forkOneShot": "./src/forkOneShot.ts",
+    "./forkUserDevice": "./src/forkUserDevice.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",
       "import": "./src/formatBytes.ts"

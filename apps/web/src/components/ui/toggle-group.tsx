@@ -3,6 +3,7 @@ import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group
 import type { VariantProps } from "class-variance-authority";
 import * as React from "react";
 
+import { sproutTab } from "./sproutTabs"; // fork: flat-tabs
 import { cn } from "~/lib/utils";
 import { Toggle as ToggleComponent, type toggleVariants } from "~/components/ui/toggle";
 
@@ -30,7 +31,7 @@ function ToggleGroup({
           ? "*:pointer-coarse:after:min-w-auto"
           : "*:pointer-coarse:after:min-h-auto",
         variant === "segmented"
-          ? "gap-0.5 rounded-lg bg-input/40 p-0.5"
+          ? "gap-1" // fork: flat-tabs
           : variant === "default"
             ? "gap-0.5"
             : orientation === "horizontal"
@@ -63,11 +64,11 @@ function Toggle({
 
   return (
     <ToggleComponent
-      className={className}
+      className={cn(resolvedVariant === "segmented" && sproutTab, className)}
       data-size={resolvedSize}
       data-variant={resolvedVariant}
       size={resolvedSize}
-      variant={resolvedVariant}
+      variant={resolvedVariant === "segmented" ? "default" : resolvedVariant}
       {...props}
     >
       {children}

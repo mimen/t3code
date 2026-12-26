@@ -168,6 +168,13 @@ import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 
+import type { BotInboxCount } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: inbox
+import { forkShownProject } from "@t3tools/client-runtime/thread-row-layout"; // fork: no-project-label
+import { ForkSnoozeField } from "../ForkSnoozeField"; // fork: natural-snooze
+import type { ForkBotRowView } from "./forkBotRow"; // fork: bots
+import { ForkBotRail } from "./ForkBotRail"; // fork: bot-rails
+import * as ForkRow from "./forkRowItems"; // fork: bots, compact-status, owner-item, pin-chip
+
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
 // environment's map, and every memoized row, stable across them.
@@ -327,6 +334,7 @@ function SidebarThreadTooltip({
   branchMismatch,
   terminalStatus,
   terminalProcessCount,
+  extra, // fork: bots
 }: {
   thread: SidebarThreadSummary;
   project: ProjectFaviconProject | null;
@@ -345,6 +353,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
+  extra?: ReactNode; // fork: bots
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -480,6 +489,7 @@ function SidebarThreadTooltip({
             </div>
           </div>
         ) : null}
+        {extra}
       </ThreadHoverCard>
     </>
   );
@@ -544,6 +554,18 @@ function SnoozeMenuButton(props: {
             <MenuSeparator />
           </>
         ) : null}
+        {/* fork: natural-snooze */}
+        <ForkSnoozeField
+          variant="menu"
+          autoFocus
+          environmentId={environmentId}
+          timestampFormat={timestampFormat}
+          onSnooze={(snoozedUntil) => {
+            onOpenChange(false);
+            onSnooze({ snoozedUntil });
+          }}
+        />
+        <MenuSeparator />
         {presets.map((preset) => (
           <MenuItem
             key={preset.id}
@@ -852,12 +874,14 @@ export function ThreadTopStatusLabel(props: {
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
-      {topStatus.label}
-      {durationStart !== null ? (
-        <span aria-hidden>
-          <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
-        </span>
-      ) : null}
+      <span data-status-text className="inline-flex items-center gap-1" /* fork: compact-status */>
+        {topStatus.label}
+        {durationStart !== null ? (
+          <span aria-hidden>
+            <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
+          </span>
+        ) : null}
+      </span>
     </span>
   );
 }
@@ -879,6 +903,8 @@ type SidebarThreadRowProps = {
   /** Outline rows: the group's color, drawn behind the row. */
   groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
+  inbox?: BotInboxCount | undefined; // fork: inbox
+  bot?: ForkBotRowView | undefined; // fork: bots
   navigationParent?: string | undefined;
   /** Read by the list motion, which fades a row that moves into or out of Working. */
   section?: SidebarSection | undefined;
@@ -1160,6 +1186,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       branchMismatch={branchMismatch}
       terminalStatus={terminalStatus}
       terminalProcessCount={terminalProcessCount}
+      extra={props.bot?.tooltipLine} // fork: bots
     />
   );
 
@@ -1277,7 +1304,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
-  const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
+  const hasStatusSlotControls =
+    props.settlementSupported ||
+    showSnoozeButton ||
+    hasUnsentDraft ||
+    Boolean(props.bot?.hoverAction); // fork: bots
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
     const url = targetUrl ?? pr?.url ?? currentLinkedPr?.url;
@@ -1366,7 +1397,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
-  const title = isRenaming ? (
+  const plainTitle = isRenaming ? ( // fork: bots
     <ThreadRenameInput
       title={renamingTitle}
       onTitleChange={onRenameTitleChange}
@@ -1420,6 +1451,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ) : null}
     </span>
   );
+  // fork: bots, inbox
+  const title = ForkRow.rowTitle(plainTitle, props, isRenaming);
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1495,7 +1528,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     </SharedTooltipTrigger>
   ) : null;
   const showPin =
-    props.isPinned && (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
+    ForkRow.forkShowsPin(props) && // fork: pin-chip
+    props.isPinned &&
+    (!sortable?.isDragging || (props.dragOverPinned && props.dropVerb === null));
   const pinIndicator = showPin ? (
     props.pinningSupported && canOperateThread && !sortable?.isDragging ? (
       <SharedTooltipTrigger
@@ -1627,7 +1662,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       </SharedTooltipTrigger>
     ) : null;
   // The status takes the time's place, wherever the layout puts the time.
-  const statusNode = pendingSync ? (
+  const statusNode = ForkRow.hasOwnStatus(props.bot) ? ( // fork: bots
+    props.bot.status
+  ) : pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
     <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
@@ -1635,7 +1672,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
       case "projectIcon":
-        return projectFavicon;
+        return forkShownProject(props.project) ? projectFavicon : null; // fork: no-project-label
       case "projectName":
         return props.projectDisplayName ? (
           <span
@@ -1722,6 +1759,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             ) : null}
           </>
         );
+      default: // fork: bots, owner-item, pin-chip
+        return ForkRow.forkRowItem(token, { thread, bot: props.bot, pin: pinIndicator });
     }
   };
   // Each item is built once per render, though line folding asks for it before the line draws it.
@@ -1758,6 +1797,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       (token) =>
         token.id !== "projectIcon" &&
         token.id !== "projectName" &&
+        token.id !== "pin" && // fork: pin-chip
         token.id !== "title" &&
         token.id !== "time" &&
         !endsOutline(token),
@@ -1826,13 +1866,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
   // Summed in px at the 16px default, then set in rem so the card grows with the interface font
   // size like its contents do.
-  const cardHeight = `${sidebarCardHeightRem({
+  const threadCardHeight = `${sidebarCardHeightRem({
+    // fork: bots
     middleFolds,
     bottomFolds,
     titleLine,
     reservesWrappedTitle: titleWraps && !titleGrows,
   })}rem`;
-  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const cardHeight = ForkRow.cardHeight(threadCardHeight, props.bot); // fork: bots
+  const shows = (id: SidebarRowItemId) =>
+    (id !== "projectIcon" || forkShownProject(props.project) !== null) && // fork: no-project-label
+    !props.layout.hidden.some((token) => token.id === id);
 
   if (variant !== "card") {
     const outline = variant === "outline";
@@ -2138,11 +2182,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
         "list-none py-0.5 [content-visibility:auto]",
+        ForkRow.rowClassName(props, statusInSlot), // fork: bots, compact-status
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
-      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }}
+      style={{ ...sortableRootProps.style, containIntrinsicSize: `auto ${cardHeight}` }} // fork: bots
     >
+      {props.bot ? <ForkBotRail bot={props.bot} /> : null /* fork: bot-rails */}
       <ThreadHoverCardTrigger
         card={detailsTooltip}
         disabled={isRenaming || snoozeMenuOpen || sortable?.isDragging || props.preview}
@@ -2157,7 +2203,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             aria-current={accessibility.current}
             data-testid="sidebar-row-card"
             aria-busy={isRegeneratingTitle || undefined}
-            className={rowSurfaceClassName}
+            className={cn(rowSurfaceClassName, props.bot?.dimmed && "opacity-55") /* fork: bots */}
             onClick={handleClick}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
@@ -2175,7 +2221,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
-          style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
+          style={{ "--sidebar-card-height": cardHeight /* fork: bots */ } as CSSProperties}
         >
           <div
             className={cn(
@@ -2193,9 +2239,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
-              {/* Left of the status slot, the pin would slide when hover swaps the
-                  label for the wider row controls. */}
-              {pinIndicator}
               {hostPressureIcon}
               {renderLine("top", topTokens.slice(leadingTopTokens))}
             </div>
@@ -2267,6 +2310,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         onDismissWoke={handleDismissWoke}
                       />
                     ) : null}
+                    {props.bot?.hoverAction /* fork: bots */}
                     {props.settlementSupported ? (
                       <SharedTooltipTrigger
                         side="right"
@@ -2286,7 +2330,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                         }
                       >
                         <CheckIcon className="size-3.5" />
-                        <T>Settle</T>
+                        {props.bot ? null : <T>Settle</T> /* fork: bots */}
                       </SharedTooltipTrigger>
                     ) : null}
                   </span>
@@ -2492,7 +2536,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
           />
         }
       >
-        {props.project ? (
+        {props.project && forkShownProject(props.project) ? ( // fork: no-project-label
           <ProjectFavicon
             project={props.project}
             fallbackProjects={projectIconFallbacks}

@@ -369,7 +369,7 @@ function rowToTurnFoldReplyEntry(row: HistoryRow): TurnFoldReplyEntry | null {
   if (item.type === "user_input_request") {
     return item.hasQuestionAnswer === true || item.questionAnswer !== undefined
       ? { kind: "question-answer" }
-      : { kind: "interactive-pause" };
+      : turnItemFoldReplyEntry(item); // fork: inbox
   }
   return turnItemFoldReplyEntry(item);
 }

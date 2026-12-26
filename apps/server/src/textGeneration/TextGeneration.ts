@@ -2,14 +2,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import type { ModelSelection, ProjectId, ProviderInstanceId } from "@t3tools/contracts";
-import {
-  isProviderAvailable,
-  isProviderTextGenerationCapable,
-  resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import { exhaustedUsageWindow } from "@t3tools/shared/usageLimits";
-import { fallbackTextGenerationModelSelection } from "@t3tools/shared/serverSettings";
 import * as ServerSettings from "../serverSettings.ts";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { TextGenerationError } from "@t3tools/contracts";
@@ -18,9 +10,9 @@ import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.
 import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
+import { generateWithTextGenerationFallbacks } from "./forkTextGenerationFallbacks.ts"; // fork: text-generation-fallbacks
 import * as ThreadTitleLinks from "./ThreadTitleLinks.ts";
 import * as TextGenerators from "./TextGenerators.ts";
-import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
 export type {
   BranchNameGenerationInput,
@@ -83,95 +75,18 @@ export const make = Effect.gen(function* () {
       modelSelection: ModelSelection,
     ) => Effect.Effect<A, TextGenerationError>,
   ) {
-    const textGenerator = yield* textGenerators.runner(selection.instanceId);
-    const rejectedId = selection.instanceId;
-    if (textGenerator !== undefined && operation !== "generateReviewGuide") {
-      return yield* invoke(
-        TextGenerationOperations.fromRunner("TextGenerator", textGenerator),
-        selection,
-      );
-    }
-    const instances = yield* registry.listInstances;
-    const snapshots = yield* Effect.forEach(instances, (instance) => instance.snapshot.getSnapshot);
-    const investigates = (instanceId: string) =>
-      instances.some(
-        (instance) => instance.instanceId === instanceId && instance.investigatesCheckout === true,
-      );
-    const now = DateTime.toEpochMillis(yield* DateTime.now);
-    const selected = snapshots.find((provider) => provider.instanceId === selection.instanceId);
-    const selectedDisabled = selected?.enabled === false;
-    // A review guide reaches a text generator or non-investigating agent only through a fallback.
-    const cannotInvestigate =
-      operation === "generateReviewGuide" &&
-      (textGenerator !== undefined ||
-        (selected !== undefined && !investigates(selected.instanceId)));
-    // Only a failed probe counts: a pending one is also not installed yet.
-    const unusable =
-      cannotInvestigate ||
-      selectedDisabled ||
-      (selected?.enabled === true &&
-        (!isProviderTextGenerationCapable(selected) ||
-          selected.models.find((model) => model.slug === selection.model)
-            ?.supportsTextGeneration === false ||
-          (selected.status === "error" &&
-            (!selected.installed || selected.auth.status === "unauthenticated"))));
-    if (unusable || exhaustedUsageWindow(selected, now, selection.model)) {
-      const settings = yield* serverSettings.getSettings.pipe(
-        Effect.mapError(
-          (cause) =>
-            new TextGenerationError({
-              operation,
-              detail: "Could not read fallback model settings.",
-              cause,
-            }),
-        ),
-      );
-      const rejected = selection;
-      const fallbackWhere = (sameInstance: boolean) =>
-        fallbackTextGenerationModelSelection(
-          settings.providerInstances,
-          (instanceId, _driver, model) => {
-            const provider = snapshots.find((candidate) => candidate.instanceId === instanceId);
-            return (
-              (sameInstance ? model !== rejected.model : instanceId !== rejected.instanceId) &&
-              provider?.enabled === true &&
-              resolveProjectProviderInstanceEnabled(settings, projectId ?? null, instanceId) &&
-              provider.installed &&
-              provider.auth.status !== "unauthenticated" &&
-              provider.status !== "error" &&
-              isProviderAvailable(provider) &&
-              isProviderTextGenerationCapable(provider) &&
-              provider.models.find((candidate) => candidate.slug === model)
-                ?.supportsTextGeneration !== false &&
-              (operation !== "generateReviewGuide" || investigates(instanceId)) &&
-              !exhaustedUsageWindow(provider, now, model)
-            );
-          },
-          { defaultModelSelection: settings.defaultModelSelection },
-        );
-      // Another instance first; the rejected instance's other models only when none qualifies.
-      selection = fallbackWhere(false) ?? fallbackWhere(true) ?? selection;
-    }
-    if (cannotInvestigate && selection.instanceId === rejectedId) {
-      return yield* new TextGenerationError({
-        operation,
-        detail:
-          "Review guides need a coding agent that can read the checkout. None is ready. Pick Codex or Claude as the review guide model in Settings → Source control & issues.",
-      });
-    }
-    if (selectedDisabled && selection.instanceId === selected.instanceId) {
-      return yield* new TextGenerationError({
-        operation,
-        detail:
-          "No text generation provider is available. Enable a provider that can generate text in Settings → Providers.",
-      });
-    }
-    return yield* installationGate.execute(
-      selection.instanceId,
-      resolveInstance(registry, operation, selection.instanceId).pipe(
-        Effect.flatMap((service) => invoke(service, selection)),
-      ),
-    );
+    // fork: text-generation-fallbacks
+    return yield* generateWithTextGenerationFallbacks({
+      operation,
+      selection,
+      projectId,
+      registry,
+      serverSettings,
+      installationGate,
+      textGenerators,
+      resolveInstance: (instanceId) => resolveInstance(registry, operation, instanceId),
+      invoke,
+    });
   });
   return TextGeneration.of({
     generateCommitMessage: Effect.fn("TextGeneration.generateCommitMessage")(function (input) {
@@ -218,6 +133,7 @@ export const make = Effect.gen(function* () {
       );
     }),
     generateThreadTitle: Effect.fn("TextGeneration.generateThreadTitle")(function (input) {
+      let resolvedLinkedContext = input.linkedContext;
       return generate(
         "generateThreadTitle",
         input.modelSelection,
@@ -225,8 +141,8 @@ export const make = Effect.gen(function* () {
         (textGeneration, modelSelection) =>
           Effect.gen(function* () {
             const linkedContext =
-              input.linkedContext ??
-              (yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
+              resolvedLinkedContext ??
+              (resolvedLinkedContext = yield* ThreadTitleLinks.resolveThreadTitleLinks(input).pipe(
                 Effect.provideService(
                   SourceControlProviderRegistry.SourceControlProviderRegistry,
                   sourceControl,

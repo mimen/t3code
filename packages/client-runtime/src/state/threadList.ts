@@ -392,10 +392,9 @@ export function deriveThreadListShelves<
             input.parkedRouteThreadKey,
         );
   const pagedSettled = routeSettled === undefined ? limited : [...limited, routeSettled];
-  // A group's shown members list together under one heading, at its newest member's place.
-  const visibleSettledThreads = adjacentGroupMembers(
-    pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled,
-  );
+  // fork: flat-settled. Keep group membership for when a thread returns to Active.
+  const visibleSettledThreads =
+    pagedSettled.length === input.settledThreads.length ? input.settledThreads : pagedSettled;
   const renderedSettledThreads = input.settledShelfExpanded
     ? visibleSettledThreads
     : routeThreadOnly(visibleSettledThreads, input.parkedRouteThreadKey);

@@ -4,6 +4,8 @@
   "rules": { "types": "off", "nsTypes": "off" },
   // These executables are supplied by the OS or installed separately from npm.
   "ignoreBinaries": ["eas", "file", "mkfifo", "pkill", "pkg-config", "plutil", "sips"],
+  // fork: branding. Knip follows .cjs imports but misses their TypeScript declarations.
+  "ignore": ["packages/client-runtime/fork/brandCatalog.d.cts", "scripts/fork/brand.d.cts"],
   "workspaces": {
     ".": {
       // Keep vendored reference repositories outside the root project.
@@ -41,6 +43,8 @@
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
         "prove-scenario.ts",
+        "fork/prove.ts", // fork: fork-rules
+        "fork/screens.ts", // fork: fork-rules
         "scenarios/*.ts",
         "setup-worktree.ts",
         "sign-macos.ts",

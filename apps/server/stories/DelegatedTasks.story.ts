@@ -378,4 +378,40 @@ describe("Regressions: Delegated Completion & Restart Recovery", () => {
       }),
     );
   });
+
+  it.effect(
+    "notes undelivered delegated child completions on the parent's next turn after a wake fails before prompt delivery (E1)",
+    () => {
+      const parent = Thread.ref("wake-note-parent");
+      const child = Thread.ref("wake-note-child");
+      const noteStory = Story.make({ name: "delegated-wake-undelivered-note-e1" });
+      return noteStory(
+        Story.runningTurn(parent, "Delegate work"),
+        Story.when(Thread.delegate(parent, "Run checks", { as: child, completionWake: "always" })),
+        Story.turnStarts(child, /Run checks/),
+        Story.emit(Provider.turnCompleted(parent)),
+
+        Story.emit(Provider.assistantMessage(child, "CHECKS_PASSED")),
+        Story.emit(Provider.turnCompleted(child)),
+
+        // The wake fails before its prompt reaches the provider.
+        Story.call(Provider.startTurn, { threadId: parent, text: /CHECKS_PASSED/ }),
+        Story.fail(
+          Provider.startTurn,
+          Provider.startError("transient failure", { refusedBeforePrompt: true }),
+        ),
+        Story.runs(parent, ["completed", "failed"]),
+
+        // Next turn on the parent must be told the child result never reached it.
+        Story.when(Thread.send(parent, "Continue where you left off.")),
+        Story.call(Provider.startTurn, {
+          threadId: parent,
+          text: /undelivered|never reached|task_status/i,
+        }),
+        Story.succeed(Provider.startTurn),
+        Story.emit(Provider.turnRunning(parent)),
+        Story.emit(Provider.turnCompleted(parent)),
+      );
+    },
+  );
 });

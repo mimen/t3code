@@ -33,6 +33,11 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as WorkflowAgentLinks from "./WorkflowAgentLinks.ts";
+// fork: live-turn-guard
+import {
+  forkMakeLocalWorkflowWaiter,
+  forkStoppedDeletedThread,
+} from "./forkWorkflowReliability.ts";
 import {
   isProjectPath,
   launchOnContinue,
@@ -269,24 +274,21 @@ const make = Effect.gen(function* () {
       const shell = yield* threads
         .getThreadShell(threadId)
         .pipe(Effect.mapError(failed("Could not read the thread")));
-      if (shell === null) {
-        return yield* new WorkflowAgentError({
-          reason: `Thread ${turn.threadId} no longer exists.`,
-        });
-      }
+      // fork: live-turn-guard
+      if (shell === null) return forkStoppedDeletedThread(turn.threadId);
+      const waitLocal = forkMakeLocalWorkflowWaiter(threads, threadId, shell.projectId, failed);
       // The newest turn already seen to end without the result, so quiet is not restarted by it.
       let quietSince = -1;
       while (true) {
-        const waited = yield* threads
-          .waitForThread({
-            projectId: shell.projectId,
-            threadId,
-            runId: turn.turnId as RunId,
-            timeoutMs: Duration.toMillis(WAIT_SLICE),
-          })
-          .pipe(Effect.mapError(failed("Could not wait for the turn")));
+        // fork: live-turn-guard
+        const waitedOpt = yield* waitLocal(
+          { runId: turn.turnId as RunId, timeoutMs: Duration.toMillis(WAIT_SLICE) },
+          "Could not wait for the turn",
+        );
+        if (Option.isNone(waitedOpt)) return forkStoppedDeletedThread(turn.threadId);
+        const waited = waitedOpt.value;
+        if (waited.timedOut || waited.run === null) continue;
         let run = waited.run;
-        if (waited.timedOut || run === null) continue;
         // The agent may have ended its turn to wait for something that will wake it.
         const quiet = options?.quiet;
         const owes = (candidate: NonNullable<typeof waited.run>) =>
@@ -295,26 +297,24 @@ const make = Effect.gen(function* () {
           candidate.output === undefined;
         while (owes(run)) {
           if (quiet === undefined) break;
-          const owed: ThreadManagement.ThreadManagementWaitResult = yield* threads
-            .waitForThread({
-              projectId: shell.projectId,
-              threadId,
-              runId: run.id,
-              untilOutput: true,
-              timeoutMs: Duration.toMillis(quiet),
-            })
-            .pipe(Effect.mapError(failed("Could not wait for the turn's result")));
+          // fork: live-turn-guard
+          const owedOpt = yield* waitLocal(
+            { runId: run.id, untilOutput: true, timeoutMs: Duration.toMillis(quiet) },
+            "Could not wait for the turn's result",
+          );
+          if (Option.isNone(owedOpt)) return forkStoppedDeletedThread(turn.threadId);
+          const owed = owedOpt.value;
           if (owed.run === null) break;
           run = owed.run;
           if (!owed.timedOut) continue;
           // Quiet is counted from the thread's last turn, so one under way is waited out first.
-          const latest = yield* threads
-            .waitForThread({
-              projectId: shell.projectId,
-              threadId,
-              timeoutMs: Duration.toMillis(WAIT_SLICE),
-            })
-            .pipe(Effect.mapError(failed("Could not wait for the thread")));
+          // fork: live-turn-guard
+          const latestOpt = yield* waitLocal(
+            { timeoutMs: Duration.toMillis(WAIT_SLICE) },
+            "Could not wait for the thread",
+          );
+          if (Option.isNone(latestOpt)) return forkStoppedDeletedThread(turn.threadId);
+          const latest = latestOpt.value;
           if (latest.run === null || latest.run.id === run.id) break;
           if (!latest.timedOut && latest.run.ordinal <= quietSince) break;
           quietSince = latest.timedOut ? quietSince : latest.run.ordinal;

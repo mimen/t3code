@@ -30,6 +30,8 @@ import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as ContextHandoffService from "./ContextHandoffService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EffectWorker from "./EffectWorker.ts";
+import * as ForkBotLimits from "./ForkBotLimits.ts"; // fork: bots
+import * as CommaDrafts from "../forkCommaDrafts/CommaDrafts.ts"; // fork: comma-drafts
 import * as EventSink from "./EventSink.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as EventStore from "./EventStore.ts";
@@ -232,6 +234,7 @@ const layerOrchestratorProvided = Orchestrator.layer.pipe(
     Layer.mergeAll(
       BackgroundCompactionService.layer,
       layerCheckpointServiceProvided,
+      ForkBotLimits.layer, // fork: bots
       CommandPolicy.layer,
       layerStores,
       layerEventSink,
@@ -317,6 +320,10 @@ const layerSecretRequestsProvided = SecretRequests.layer.pipe(
 );
 // Cards are shown from /mcp and answered over WebSocket; one instance serializes both.
 const layerFeedbackStoreProvided = FeedbackStore.layer.pipe(
+  Layer.provide(layerThreadManagementProvided),
+);
+// fork: comma-drafts. Drafts are placed from /mcp and acted on over WebSocket.
+const layerCommaDraftsProvided = CommaDrafts.layer.pipe(
   Layer.provide(layerThreadManagementProvided),
 );
 const layerScheduledTaskProvided = ScheduledTaskService.layer.pipe(
@@ -433,6 +440,7 @@ export const layerProduction = Layer.mergeAll(
   layerCore,
   layerManagedProjectFoldersProvided,
   layerThreadLaunchProvided,
+  layerCommaDraftsProvided, // fork: comma-drafts
   layerThreadImportProvided,
   layerScheduledTaskProvided,
   layerWorkflowsProvided,

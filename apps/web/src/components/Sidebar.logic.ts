@@ -17,6 +17,8 @@ import {
 } from "@t3tools/client-runtime/state/thread-status";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { threadPullRequestSearchTerms } from "@t3tools/shared/threadPullRequests";
+import { needsUserInput } from "@t3tools/client-runtime/state/thread-status"; // fork: inbox
+import { dropsAboveThreads } from "./Sidebar.forkBots.logic"; // fork: bots
 import * as React from "react";
 import { type M, mSource, msg } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
@@ -75,13 +77,18 @@ export function shouldNavigateAfterThreadPark(input: {
   readonly currentThreadKey: string | null;
   readonly action: "settle" | "snooze";
   readonly now: string;
-  readonly thread: (ThreadSnoozeShell & Pick<SidebarThreadSummary, "settledOverride">) | null;
+  readonly thread:
+    | (ThreadSnoozeShell &
+        Pick<SidebarThreadSummary, "settledOverride"> &
+        Partial<Pick<SidebarThreadSummary, "botId" | "botChatAt">>) // fork: bots
+    | null;
 }): boolean {
   return (
     input.threadKey === input.currentThreadKey &&
     input.thread !== null &&
     (input.action === "settle"
-      ? input.thread.settledOverride === "settled"
+      ? input.thread.settledOverride === "settled" ||
+        (input.thread.botId != null && input.thread.botChatAt == null) // fork: bots
       : effectiveSnoozed(input.thread, { now: input.now }))
   );
 }
@@ -212,11 +219,15 @@ export const animateSidebarLayoutChanges: AnimateLayoutChanges = (args) =>
 
 // Snoozed rows cannot accept drops without a wake time. Working rows only drag out as chat context.
 
-export type SidebarSection = ThreadListSection;
+export type SidebarSection = ThreadListSection | "bots" | "needs"; // fork: bots
 
 const SIDEBAR_MARKER_PREFIX = "sidebar-marker-";
 
 export type SidebarListMarker =
+  | "bots-header" // fork: bots
+  | "bots-end" // fork: bots
+  | `bot-group:${string}` // fork: bots
+  | "needs-header" // fork: bots
   | "pinned-header"
   | "active-placeholder"
   | "settled-placeholder"
@@ -253,8 +264,8 @@ export function sidebarListItemId(item: SidebarListItem): string {
   return item.kind === "marker" ? sidebarMarkerId(item.marker) : item.key;
 }
 
-function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): SidebarSection {
-  let section: SidebarSection = "pinned";
+function sectionAtSidebarSlot(items: readonly SidebarListItem[], index: number): ThreadListSection {
+  let section: ThreadListSection = "pinned"; // fork: bots
   for (let i = 0; i < index && i < items.length; i += 1) {
     const item = items[i]!;
     if (item.kind !== "marker") continue;
@@ -304,6 +315,7 @@ export function resolveSidebarDropTarget(
   activeKey: string,
   overId: string,
 ): SidebarDropTarget | null {
+  if (dropsAboveThreads(items, (item) => sidebarListItemId(item) === overId)) return null; // fork: bots
   const activeIndex = items.findIndex((item) => sidebarListItemId(item) === activeKey);
   const overIndex = items.findIndex((item) => sidebarListItemId(item) === overId);
   const active = items[activeIndex];
@@ -343,6 +355,7 @@ export function resolveSidebarDropTarget(
   let listsGroup = active.kind === "group" || active.group !== undefined;
   let currentSection: SidebarSection = "pinned";
   for (const item of moved) {
+    if (item.kind === "thread" && (item.section === "bots" || item.section === "needs")) continue; // fork: bots
     if (item.kind === "marker") {
       if (item.marker === "pinned-divider") currentSection = "active";
       else if (
@@ -899,6 +912,7 @@ type ThreadStatusInput = Pick<
   | "hasActionableProposedPlan"
   | "hasPendingApprovals"
   | "hasPendingUserInput"
+  | "hasBlockingUserInput" // fork: inbox
   | "pendingSubagentRequest"
   | "pendingGuestMessageCount"
   | "interactionMode"
@@ -1301,7 +1315,7 @@ export function resolveThreadStatusPill(input: {
     };
   }
 
-  if (thread.hasPendingUserInput || thread.pendingSubagentRequest === "user_input") {
+  if (needsUserInput(thread) || thread.pendingSubagentRequest === "user_input") {
     return {
       label: waitsOnlyOnUserAction(thread) ? msg("Needs you") : msg("Awaiting Input"),
       colorClass: "text-indigo-600 dark:text-indigo-300/90",
@@ -1381,7 +1395,7 @@ export function resolveThreadStatusPill(input: {
   if (backgroundWorkHoldsCompletion(thread.pendingBackgroundTasks ?? [])) return waiting;
 
   const hasPlanReadyPrompt =
-    !thread.hasPendingUserInput &&
+    !needsUserInput(thread) &&
     thread.interactionMode === "plan" &&
     isLatestRunSettled(thread.latestRun, thread.runtime) &&
     thread.hasActionableProposedPlan;

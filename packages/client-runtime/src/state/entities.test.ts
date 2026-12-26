@@ -19,6 +19,7 @@ import {
 } from "./models.ts";
 import { v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import { deriveLatestThreadRun, deriveThreadRuntime } from "./threadExecution.ts";
+import { resolveThreadListStatus } from "./threadStatus.ts"; // fork: inbox
 import { isThreadWorking } from "./threadInbox.ts";
 import { derivePendingThreadRequests } from "./threadRequests.ts";
 
@@ -38,7 +39,7 @@ describe("V2 client presentation", () => {
     expect(changes).toBe(59 + 120);
   });
 
-  it("moves a running thread with any question out of Working", () => {
+  it("keeps nonblocking questions in Working while exposing them to the Inbox", () => {
     for (const capability of [{ blocking: false }, { blocking: true }, {}]) {
       const shell = presentThreadShell(environmentId, {
         ...v2ThreadShell,
@@ -53,7 +54,9 @@ describe("V2 client presentation", () => {
         },
       });
       expect(shell.hasPendingUserInput).toBe(true);
-      expect(isThreadWorking(shell)).toBe(false);
+      const async = capability.blocking === false;
+      expect(isThreadWorking(shell)).toBe(async);
+      expect(resolveThreadListStatus(shell)).toBe(async ? "working" : "input");
     }
   });
 

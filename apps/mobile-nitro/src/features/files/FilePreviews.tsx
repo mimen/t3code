@@ -1,3 +1,4 @@
+import { useForkPictureChoice } from "../inbox/pictureChoice.ts"; // fork: inbox
 import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { imageMimeType } from "@t3tools/shared/image";
 import { videoMimeType } from "@t3tools/shared/video";
@@ -354,6 +355,7 @@ export function ImagePreviewScreen() {
         environmentId={params.environmentId}
         items={params.items}
         initialIndex={params.initialIndex ?? 0}
+        forkChoice={params.forkChoice} // fork: inbox
       />
     );
   }
@@ -450,8 +452,10 @@ function GalleryPreview(props: {
   readonly environmentId: EnvironmentId;
   readonly items: ReadonlyArray<ImageGalleryItem>;
   readonly initialIndex: number;
+  readonly forkChoice?: string | undefined; // fork: inbox
 }) {
   const theme = useTheme();
+  const forkChoose = useForkPictureChoice(props.forkChoice); // fork: inbox
   const m = useMessages();
   const insets = useSafeArea("bottom", "left", "right", "top");
   const clampedInitial = Math.max(0, Math.min(props.items.length - 1, props.initialIndex));
@@ -490,6 +494,9 @@ function GalleryPreview(props: {
           text: currentItem?.title ?? m(msg("Image")),
           ...(subtitle === undefined ? {} : { subtitle }),
         }}
+        {
+          ...forkChoose(page) /* fork: inbox */
+        }
         menu={{
           title: m(msg("Image")),
           items: urlMenuItems(

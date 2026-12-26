@@ -13,6 +13,7 @@ export interface FloatingStatusAction {
 export type FloatingWorkingStatus =
   | {
       readonly kind: "child-input";
+      readonly icon?: "arrow.up" | "arrow.down"; // fork: inbox
       readonly label: string;
       readonly accessibilityLabel: string;
       readonly onPress: () => void;

@@ -37,6 +37,7 @@ import { useDeviceType } from "../../../native/native-layout-metrics";
 import { WorkspaceTabDock } from "./WorkspaceTabDock";
 import { useAdaptiveWorkspaceLayout, useWorkspacePaneState } from "../AdaptiveWorkspaceLayout";
 import { useSelectWorkspaceTab } from "./useSelectWorkspaceTab";
+import { FORK_BOTS_TAB_ICON } from "./forkBotsTabIcon"; // fork: bots-tab
 
 const PULL_REQUEST_ICON = require("../../../../assets/icons/pull-request.png");
 const ISSUE_ICON = require("../../../../assets/icons/issue.png");
@@ -259,10 +260,10 @@ export function WorkspaceNativeTabs(props: {
                           imageSource: PULL_REQUEST_ICON,
                           renderingMode: "template",
                         }
-                      : tab === "issues"
+                      : tab === "issues" || tab === "bots" // fork: bots-tab
                         ? {
                             type: "imageSource",
-                            imageSource: ISSUE_ICON,
+                            imageSource: tab === "bots" ? FORK_BOTS_TAB_ICON : ISSUE_ICON,
                             renderingMode: "template",
                           }
                         : { type: "sfSymbol", name: NAVIGATION_TAB_ICONS[tab] },

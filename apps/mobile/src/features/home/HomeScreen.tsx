@@ -3,6 +3,16 @@ import { useGT, useMessages } from "gt-react-native";
 
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { usePaneRole } from "../../components/ui/Pane";
+import { ForkInboxLink } from "../inbox/ForkInboxLink"; // fork: inbox
+import { useForkInboxCounts } from "../../state/fork-inbox-list"; // fork: inbox
+import { useForkBotsTabProps } from "./forkBotsTab"; // fork: bots-tab
+import { ForkNeedsYouHeader, type ForkNeedsYouItem, useForkNeedsYou } from "./ForkNeedsYou"; // fork: bots
+import {
+  type ForkBotsTabItem,
+  forkBotsTabItemsEqual,
+  isForkBotsTabItem,
+  useForkBotsTab,
+} from "./ForkBotsTabList"; // fork: bots-tab
 import { ScreenContent } from "../../components/ui/ScreenContent";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -195,7 +205,11 @@ interface HomeScreenProps {
 
 const ESTIMATED_THREAD_LIST_ROW_HEIGHT = 72;
 
-type HomeListItem = ThreadListRowItem | ThreadListShelfSpacerItem;
+type HomeListItem =
+  | ThreadListRowItem
+  | ThreadListShelfSpacerItem
+  | ForkBotsTabItem // fork: bots-tab
+  | ForkNeedsYouItem; // fork: bots
 // Rows away from the viewport skip their swipe actions (see
 // swipe-row-activation), so render further ahead: a fast fling then reaches
 // rows that are already built instead of rows still being rebuilt.
@@ -254,7 +268,8 @@ function renderHomeScrollView(props: ScrollViewProps) {
   return <HomeScrollView {...props} />;
 }
 
-export function HomeScreen(props: HomeScreenProps) {
+export function HomeScreen(homeProps: HomeScreenProps) {
+  const props = useForkBotsTabProps(homeProps); // fork: bots-tab
   const gt = useGT();
   const rowLayout = useThreadRowLayout();
   const threadSwipes = useThreadSwipes();
@@ -523,14 +538,24 @@ export function HomeScreen(props: HomeScreenProps) {
     useThreadListSnoozePresets(snoozePresetsByEnvironmentId, now);
   const resolveProviderInstance = useThreadRowProviderInstanceResolver(providersByEnvironmentId);
   const pendingOrder = usePendingThreadOrder();
+  const inboxCount = useForkInboxCounts(); // fork: inbox
+  // fork: bots
+  const needsYou = useForkNeedsYou({
+    threads: props.threads,
+    enabled: !hasSearchQuery,
+    environmentId: props.selectedEnvironmentId,
+    projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
+    now,
+    queuedThreadKeys,
+  });
   const {
     layout: threadListLayout,
-    items: threadListItems,
+    items: restListItems, // fork: bots
     contentOnlyThreadKeys,
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: props.threads,
+    threads: needsYou.rest, // fork: bots
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
@@ -557,6 +582,9 @@ export function HomeScreen(props: HomeScreenProps) {
     selectedThreadKey,
     toggledGroupKeys,
   });
+  // fork: bots
+  const threadListItems =
+    needsYou.rows.length > 0 ? [...needsYou.rows, ...restListItems] : restListItems;
   // Called as `props.onSelectThread(...)`, the compiler would cache this handler on the whole
   // props object, which is new on every render of Home's parent.
   const { onSelectThread, onNewThreadInProject } = props;
@@ -601,7 +629,30 @@ export function HomeScreen(props: HomeScreenProps) {
     actions: props.bulkActions,
     onBeforeEnterSelection: () => openSwipeableRef.current?.close(),
   });
-  const homeListItems = insertThreadListShelfSpacer(threadListItems);
+  // fork: bots-tab
+  const forkBots = useForkBotsTab({
+    routeThreadKey: selectedThreadKey,
+    waitingElsewhere: needsYou.waiting,
+    projectFiltered: scopedProjectGroup !== null,
+    inboxCount,
+    threads: props.threads,
+    environmentId: props.selectedEnvironmentId,
+    searching: hasSearchQuery,
+    now,
+    queuedThreadKeys,
+    resolvedSnoozePresets,
+    pane: sidebarSurface ? "sidebar" : "screen",
+    onSelectThread: selectThread,
+    onPinThread: handlePinThread,
+    onUnpinThread: handleUnpinThread,
+    bulkActions: props.bulkActions,
+  });
+  const spacedListItems = insertThreadListShelfSpacer(threadListItems);
+  const homeListItems: ReadonlyArray<HomeListItem> =
+    forkBots.items ?? // fork: bots-tab
+    (forkBots.inlineItems || needsYou.header.length > 0
+      ? [...(forkBots.inlineItems ?? []), ...needsYou.header, ...spacedListItems]
+      : spacedListItems); // fork: bots
   const hasAnyThreads =
     props.threads.some((thread) => thread.archivedAt === null) ||
     props.pendingTasks.length > 0 ||
@@ -618,7 +669,7 @@ export function HomeScreen(props: HomeScreenProps) {
         ? workspace.bottomClearance
         : Math.max(insets.bottom, 16, (fabTop ?? 0) + 12),
   );
-  const listMounted = hasAnyThreads && (Platform.OS !== "android" || threadListItems.length > 0);
+  const listMounted = hasAnyThreads && (Platform.OS !== "android" || homeListItems.length > 0); // fork: bots
   // Android unmounts the list for an empty search. A remount measures rows afresh, so a pixel
   // offset drifts; anchor on the row that was at the top when returning to the unfiltered list.
   const [lastListMounted, setLastListMounted] = useState(listMounted);
@@ -637,7 +688,7 @@ export function HomeScreen(props: HomeScreenProps) {
     estimatedItemSize: ESTIMATED_THREAD_LIST_ROW_HEIGHT,
     nativeTopInset: Platform.OS === "ios" ? contentTopInset : 0,
     paddingBottom: listPaddingBottom,
-    hasShelves: homeListItems !== threadListItems,
+    hasShelves: forkBots.items !== null || spacedListItems !== threadListItems, // fork: bots
   });
   const { bindContainer, maintainVisibleContentPosition } = useThreadListScrollAnchor(
     homeListItems,
@@ -658,6 +709,16 @@ export function HomeScreen(props: HomeScreenProps) {
   }, [activateVisibleRows, homeListItems, swipeEnabled]);
 
   const homeItemsAreEqual = (previous: HomeListItem, item: HomeListItem): boolean => {
+    if (isForkBotsTabItem(previous) || isForkBotsTabItem(item))
+      return forkBotsTabItemsEqual(previous, item); // fork: bots-tab
+    // fork: bots
+    if (previous.type === "list-fork-needs-you" || item.type === "list-fork-needs-you")
+      return (
+        previous.type === "list-fork-needs-you" &&
+        item.type === "list-fork-needs-you" &&
+        previous.count === item.count &&
+        previous.expanded === item.expanded
+      );
     if (previous.type === "list-shelf-spacer" && item.type === "list-shelf-spacer") {
       return true;
     }
@@ -668,6 +729,16 @@ export function HomeScreen(props: HomeScreenProps) {
   };
 
   const renderItem = ({ item }: { readonly item: HomeListItem }) => {
+    if (isForkBotsTabItem(item)) return forkBots.renderItem(item); // fork: bots-tab
+    // fork: bots
+    if (item.type === "list-fork-needs-you")
+      return (
+        <ForkNeedsYouHeader
+          item={item}
+          pane={sidebarSurface ? "sidebar" : "screen"}
+          onToggle={needsYou.toggle}
+        />
+      );
     if (item.type === "list-shelf-spacer") {
       return <ThreadListShelfSpacer store={shelfAnchor.store} />;
     }
@@ -772,10 +843,12 @@ export function HomeScreen(props: HomeScreenProps) {
     const threadKey = scopedThreadKey(thread.environmentId, thread.id);
     const rowPermissions =
       rowPermissionsByEnvironmentId.get(thread.environmentId) ?? DEFAULT_THREAD_ROW_PERMISSIONS;
-    return (
+    return forkBots.frame(
+      item,
       <ThreadListRow
         threadSwipes={threadSwipes}
         rowLayout={rowLayout}
+        inboxCount={inboxCount(thread)} // fork: inbox
         pane={sidebarSurface ? "sidebar" : "screen"}
         selected={threadKey === selectedThreadKey}
         selectionMode={selectionMode}
@@ -858,8 +931,8 @@ export function HomeScreen(props: HomeScreenProps) {
         onSwipeableWillOpen={handleSwipeableWillOpen}
         simultaneousSwipeGesture={homeScrollGesture}
         activationKey={item.key}
-      />
-    );
+      />,
+    ); // fork: bots-tab
   };
   const keyExtractor = (item: HomeListItem) => item.key;
 
@@ -868,6 +941,8 @@ export function HomeScreen(props: HomeScreenProps) {
     listedThreadGroups,
     snoozeMenuLocale,
     activeNewTask,
+    inboxCount, // fork: inbox
+    forkBots: forkBots.extraData, // fork: bots-tab
     projectByKey,
     projectIconFallbacksByKey,
     projectTitleByProjectKey: projectTitleByProjectKey,
@@ -979,6 +1054,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const listHeader = (
     <>
       {topSpacer}
+      {selectionMode ? null : <ForkInboxLink /> /* fork: inbox */}
+      {forkBots.header /* fork: bots-tab */}
       {Platform.OS === "ios" && workspace ? (
         <ThreadListFilters
           gutter={sidebarSurface ? 8 : 0}
@@ -1048,7 +1125,7 @@ export function HomeScreen(props: HomeScreenProps) {
       />
     );
 
-  if (Platform.OS === "android" && threadListItems.length === 0) {
+  if (Platform.OS === "android" && homeListItems.length === 0) {
     return (
       <View className={containerClassName}>
         <ScreenContent surface="screen">

@@ -6,6 +6,12 @@ import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+// fork: inbox
+import {
+  forkMakeServeHeld,
+  forkMakeSummaryReader,
+  forkPublishActionStateChange,
+} from "./forkPullRequestReliability.ts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -3418,12 +3424,10 @@ const make = Effect.gen(function* () {
           },
         }),
       );
-    const serveHeld = (key: string, effect: Effect.Effect<A, PullRequestError>) => {
-      const snapshot = held.get(key);
-      if (snapshot === undefined) return read(key, effect);
-      return revalidate(read(key, effect)).pipe(Effect.as(snapshot.value));
-    };
-    return { peek: (key: string) => held.get(key)?.value, read, record, serveHeld };
+    // fork: inbox
+    const serveHeld = forkMakeServeHeld(held, read, revalidate);
+    const entry = (key: string) => held.get(key);
+    return { peek: (key: string) => held.get(key)?.value, entry, read, record, serveHeld };
   };
   const lastGoodSummary = makeLastGoodRead<PullRequestSummary>(DETAIL_CACHE_CAPACITY);
   const lastGoodDetail = makeLastGoodRead<PullRequestDetail>(DETAIL_CACHE_CAPACITY);
@@ -3688,6 +3692,13 @@ const make = Effect.gen(function* () {
   });
   const summaryCodec = Schema.fromJsonString(PullRequestSummary);
   const stackCodec = Schema.fromJsonString(Schema.NullOr(PullRequestStack));
+  // fork: inbox
+  const readSummary = forkMakeSummaryReader(
+    isPullRequestProviderError,
+    Duration.toMillis(STALE_DETAIL_WINDOW),
+    (k, v) => shouldReplaceHeldSummary(k, v),
+    lastGoodSummary.record,
+  );
 
   const summary: PullRequestService["Service"]["summary"] = (input, options) => {
     const key = refCacheKey(input);
@@ -3695,17 +3706,13 @@ const make = Effect.gen(function* () {
       options?.bypassCache === true
         ? summaryUncached(input)
         : persistedRead(input, "summary", summaryCodec, summaryUncached(input));
-    const held = lastGoodSummary.peek(key);
-    return options?.bypassCache !== true &&
-      held !== undefined &&
-      input.allowStale !== false &&
-      (options?.recoverTransientFailure !== false || held.state === "merged")
-      ? Effect.succeed(held)
-      : read.pipe(
-          Effect.tap((value) =>
-            shouldReplaceHeldSummary(key, value) ? lastGoodSummary.record(key, value) : Effect.void,
-          ),
-        );
+    // fork: inbox
+    return readSummary(
+      key,
+      lastGoodSummary.entry(key),
+      { ...options, allowStale: input.allowStale },
+      read,
+    );
   };
 
   const batchesReads: PullRequestService["Service"]["batchesReads"] = Effect.fn(
@@ -4859,6 +4866,8 @@ const make = Effect.gen(function* () {
       project,
       inputRef: input,
     });
+    // fork: inbox
+    yield* forkPublishActionStateChange(stateChanges, { ...ref, repository });
     if (input.action === "merge") {
       // A successful merge action can merely enqueue the PR or enable auto-merge.
       const merged = summary?.state === "merged" ? summary : null;

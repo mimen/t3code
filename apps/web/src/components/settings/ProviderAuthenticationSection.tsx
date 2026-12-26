@@ -1,3 +1,7 @@
+import {
+  forkSignInInput,
+  type ForkSignInTarget,
+} from "@t3tools/client-runtime/state/thread-requests"; // fork: inbox
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import {
@@ -34,6 +38,7 @@ import { readProviderAuthCallbackMode } from "./providerSignInRouting";
 const ProviderAuthTerminal = lazy(() => import("./ProviderAuthTerminal"));
 
 export function ProviderAuthenticationSection({
+  inbox, // fork: inbox
   environmentId,
   environmentLabel,
   instanceId,
@@ -45,6 +50,7 @@ export function ProviderAuthenticationSection({
   readonly instanceId: ProviderInstanceId;
   readonly provider: ServerProvider;
   readonly readOnly: boolean;
+  readonly inbox?: ForkSignInTarget; // fork: inbox
 }) {
   const m = useMessages();
   const gt = useGT();
@@ -316,6 +322,7 @@ export function ProviderAuthenticationSection({
                       input: {
                         instanceId,
                         callbackMode: readProviderAuthCallbackMode(environmentId),
+                        ...forkSignInInput(inbox), // fork: inbox
                         ...(methodId && auth?.methods?.some((method) => method.id === methodId)
                           ? { methodId }
                           : {}),
@@ -335,7 +342,10 @@ export function ProviderAuthenticationSection({
                       : gt`Sign in`}
               </Button>
             ) : null}
-            {!active && signedIn && (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
+            {!inbox &&
+            !active &&
+            signedIn &&
+            (provider.auth.canLogout ?? provider.setup?.canAuthenticate) ? (
               <Button
                 size="sm"
                 variant="ghost"

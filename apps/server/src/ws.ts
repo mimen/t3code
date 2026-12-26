@@ -322,6 +322,7 @@ import { pullRequestSyncKey } from "./pullRequest/pullRequestSyncKey.ts";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
+import * as Fork from "./forkWs.ts"; // fork: bots, inbox, comma-drafts, device-sender, live-turn-guard
 import * as OtlpEndpointCheck from "./observability/OtlpEndpointCheck.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SourceControlRepositoryService from "./sourceControl/SourceControlRepositoryService.ts";
@@ -3139,6 +3140,8 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | ServerConfig.ServerConfig
         | ServerSettings.ServerSettingsService
         | DocumentText.DocumentText
+        | ProjectService.ProjectService // fork: inbox
+        | PullRequestService.PullRequestService // fork: inbox
       >();
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
@@ -3184,12 +3187,14 @@ export const layerOrchestrationDispatchWsRpc = (options: {
                 .enqueueCommand(
                   (command.type === "prepared-run.retry"
                     ? threadLaunch.retryPreparation(command)
-                    : ThreadMessageIntake.dispatchCommand(
+                    : Fork.landingChecked(ThreadMessageIntake.dispatchCommand)(
+                        // fork: inbox
                         ThreadManagementService.withCreationProvenance(command, {
                           createdBy: "user",
                           creationSource:
                             ("creationSource" in command ? command.creationSource : undefined) ??
                             "web",
+                          ...Fork.sentFrom(currentSession), // fork: device-sender
                         }),
                         {
                           managesProviders:
@@ -3280,7 +3285,9 @@ export const layerTerminalWsRpc = TerminalWsRpcGroup.toLayer(
           ),
         ),
       [WS_METHODS.terminalWrite]: (input, metadata) =>
-        terminalManager.write(input, terminalViewerId(metadata)),
+        input.forkInboxAction // fork: inbox. RpcAuthorization also requires operate here.
+          ? Fork.writeInboxAction(input, terminalManager, threadManagement)
+          : terminalManager.write(input, terminalViewerId(metadata)),
       [WS_METHODS.terminalResize]: (input, metadata) =>
         terminalManager.resize(input, terminalViewerId(metadata)),
       [WS_METHODS.terminalClear]: (input) => terminalManager.clear(input),
@@ -3469,6 +3476,7 @@ const layerWsRpc = (
           currentSession.scopes.includes(requiredScope)
             ? effect
             : Effect.fail(rpcAuthorizationError(requiredScope));
+        const fork = yield* Fork.makeHandlers(currentSessionId, authorizeEffect); // fork: bots, inbox, comma-drafts
 
         const listAcpRegistryProviders = Effect.fn("ws.acpRegistry.listProviders")(function* (
           input: AcpRegistryListProvidersInput,
@@ -3787,6 +3795,7 @@ const layerWsRpc = (
                                 ...(input.initialMessage.context === undefined
                                   ? {}
                                   : { context: input.initialMessage.context }),
+                                ...Fork.sentFrom(currentSession), // fork: device-sender
                               },
                             }),
                         createdBy: "user",
@@ -4205,7 +4214,7 @@ const layerWsRpc = (
               );
               return { outcome };
             }),
-          [WS_METHODS.providerAuthStart]: (input) => providerAuth.start(input, currentSessionId),
+          [WS_METHODS.providerAuthStart]: fork.startSignIn, // fork: inbox
           [WS_METHODS.providerAuthRespond]: (input) =>
             Effect.annotateCurrentSpan({ instanceId: input.instanceId }).pipe(
               Effect.andThen(providerAuth.respond(input, currentSessionId)),
@@ -4327,6 +4336,7 @@ const layerWsRpc = (
               Effect.as({}),
             ),
           [WS_METHODS.serverDiscoverSourceControl]: (_input) => sourceControlDiscovery.discover,
+          ...fork.handlers, // fork: bots, inbox, comma-drafts
           [WS_METHODS.serverCheckSecretSource]: (input) => secretCheck.check(input.source),
           [WS_METHODS.serverGetTraceDiagnostics]: (_input) =>
             TraceDiagnostics.readTraceDiagnostics({
@@ -4770,7 +4780,13 @@ const layerWsRpc = (
                 ),
               ),
           [WS_METHODS.vcsPull]: (input) =>
-            gitWorkflow.pullCurrentBranch(input.cwd).pipe(
+            // fork: live-turn-guard
+            Fork.forkCaptureBeforeCheckout(
+              assertCheckoutIdle("GitWorkflowService.pullCurrentBranch", input.cwd),
+            ).pipe(
+              Effect.flatMap((beforeCheckout) =>
+                gitWorkflow.pullCurrentBranch(input.cwd, { beforeCheckout }),
+              ),
               Effect.matchCauseEffect({
                 onFailure: (cause) => Effect.failCause(cause),
                 onSuccess: (result) =>
@@ -4829,7 +4845,12 @@ const layerWsRpc = (
               ? assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", input.cwd)
               : Effect.void
             ).pipe(
-              Effect.andThen(gitWorkflow.preparePullRequestThread(input)),
+              // fork: live-turn-guard
+              Effect.andThen(
+                Fork.forkCaptureWorktreeRefreshGuard((wt) =>
+                  assertCheckoutIdle("GitWorkflowService.preparePullRequestThread", wt),
+                ).pipe(Effect.flatMap((opts) => gitWorkflow.preparePullRequestThread(input, opts))),
+              ),
               Effect.tap(() => refreshStatusForCwd(input.cwd)),
             ),
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
@@ -5061,7 +5082,7 @@ export const makeWsRoute = <E, R>(
         }),
       );
       const connection: WsConnectionContext = {
-        session,
+        session: yield* Fork.withSender(session, request, clientAnalyticsProps.surface), // fork: device-sender
         clientAnalyticsProps,
         settingsClient: readSettingsClient(url.value),
         directFileAttachments: isDirectRouteRequest(request)

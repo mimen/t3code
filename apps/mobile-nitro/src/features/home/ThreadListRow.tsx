@@ -1,6 +1,9 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { offersLinkedEnvironments } from "@t3tools/client-runtime/link-request";
 import { canShareWithGuest } from "@t3tools/client-runtime/state/guest-share";
+import { ForkInboxCount } from "./ForkInboxCount.tsx"; // fork: inbox
+import { ForkThreadBotMark, ForkThreadOwners } from "./ForkBotIcon.tsx"; // fork: bots, owner-item
+import { editThreadOwner, forkOwnerActions } from "./forkThreadOwnersMenu.ts"; // fork: collab
 import {
   formatWorkingDurationLabel,
   resolveThreadWorkingStartedAt,
@@ -46,8 +49,12 @@ import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
 import { shouldRecedeThreadListRow } from "@t3tools/client-runtime/state/thread-status";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import {
+  forkNoProjectLayout, // fork: no-project-label
+  forkShownProject, // fork: no-project-label
+  forkThreadOwnerIds, // fork: owner-item
   isDefaultSidebarRowLayout,
   MOBILE_DEFAULT_STORED_LAYOUT,
+  sidebarRowStatusCompact, // fork: compact-status
   type SidebarRowLayout,
 } from "@t3tools/client-runtime/thread-row-layout";
 import {
@@ -229,6 +236,7 @@ const PROVIDER_CLUSTER_LAYOUT = {
 };
 const MARGIN_LEFT_4_LAYOUT = { marginLeft: 4 } as const;
 const COLLAPSED_LAYOUT = { width: 0, height: 0 } as const;
+const OWNERS_WRAP_LAYOUT = { flexShrink: 1, marginRight: 6 } as const; // fork: owner-item
 const ENV_ROW_LAYOUT = {
   flex: 1,
   flexDirection: "row" as const,
@@ -362,6 +370,7 @@ export function themeRowStyles(theme: Theme) {
 
 /** What a row reads beyond its list item; rows re-render when any of it changes. */
 export interface ThreadRowContext {
+  readonly inboxCount?: number; // fork: inbox
   readonly project: EnvironmentProject | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
@@ -715,6 +724,7 @@ function filterMenu(entries: ReadonlyArray<MenuEntry>, keep: (id: string) => boo
 
 type CardContext = Pick<
   ThreadRowContext,
+  | "inboxCount" // fork: inbox
   | "project"
   | "projectIconFallbacks"
   | "environmentLabel"
@@ -837,17 +847,29 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
   const fadeOpacity = card.fade ? FADE_OPACITY : 1;
   const fadeStyle = card.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE;
   const hostPressure = live?.hostPressure ?? null;
-  const project = context.project;
+  const project = forkShownProject(context.project, props.projectIconReplacement !== undefined); // fork: no-project-label
+  const statusCompact = sidebarRowStatusCompact(context.rowLayout); // fork: compact-status
+  const pinned = props.pinned && !outline; // fork: pin-chip. A pinned group's heading carries the pin.
   const tone = props.tone ?? themeRowStyles(theme).screenTone;
   const statusColor =
     tone.status ?? (card.showsWoke ? theme.working : (card.entry?.color(theme) ?? tone.time));
   return (
     <ThreadRowLines
-      layout={outline?.differences.layout ?? context.rowLayout}
+      layout={
+        outline?.differences.layout ??
+        (project === null
+          ? forkNoProjectLayout(context.rowLayout) // fork: no-project-label
+          : context.rowLayout)
+      }
       projectIconReplacement={props.projectIconReplacement}
       content={{
         tone,
         environmentId: thread.environmentId,
+        botId: thread.botId, // fork: bots
+        // fork: owner-item
+        owners: context.rowLayout.hidden.some((token) => token.id === "owner")
+          ? []
+          : forkThreadOwnerIds(thread),
         title: thread.title,
         titleColor: card.muteTitle ? tone.muted : tone.foreground,
         titleDimmed: thread.titleRegeneration != null,
@@ -898,18 +920,20 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
               color={statusColor}
               opacity={fadeOpacity}
             />
-            <Text
-              fontSize={13}
-              fontWeight="bold"
-              color={statusColor}
-              layout={MARGIN_LEFT_4_LAYOUT}
-              style={fadeStyle}
-            >
-              {card.showsWoke
-                ? m(msg({ context: "thread came back from snooze" })`Woke`)
-                : m(card.entry!.label)}
-            </Text>
-            {card.showsTimer ? (
+            {statusCompact ? null : ( // fork: compact-status
+              <Text
+                fontSize={13}
+                fontWeight="bold"
+                color={statusColor}
+                layout={MARGIN_LEFT_4_LAYOUT}
+                style={fadeStyle}
+              >
+                {card.showsWoke
+                  ? m(msg({ context: "thread came back from snooze" })`Woke`)
+                  : m(card.entry!.label)}
+              </Text>
+            )}
+            {card.showsTimer && !statusCompact ? (
               <View layout={MARGIN_LEFT_4_LAYOUT}>
                 <Duration
                   environmentId={thread.environmentId}
@@ -923,12 +947,14 @@ export function threadCardLines(props: ThreadCardProps, theme: Theme, m: Message
         ) : undefined
       }
       topTrailing={
-        props.hasQueuedMessages || props.pinned || hostPressure !== null ? (
+        context.inboxCount || props.hasQueuedMessages || pinned || hostPressure !== null ? ( // fork: inbox
           <>
+            {/* fork: inbox */}
+            <ForkInboxCount count={context.inboxCount} color={tone.muted} />
             {props.hasQueuedMessages ? (
               <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
-            {props.pinned ? (
+            {pinned ? ( // fork: pin-chip
               <Icon name="pin" size={11} color={tone.muted} opacity={fadeOpacity} />
             ) : null}
             {hostPressure === null ? null : (
@@ -1031,9 +1057,10 @@ function defaultThreadCard(
   const provider = threadCardProvider(thread, context);
   const fadeOpacity = card.fade ? FADE_OPACITY : 1;
   const fadeStyle = card.fade ? OPACITY_DIM_STYLE : OPACITY_FULL_STYLE;
-  const project = context.project;
+  const project = forkShownProject(context.project, props.projectIconReplacement !== undefined); // fork: no-project-label
   const tone = props.tone ?? themeRowStyles(theme).screenTone;
   const error = threadCardError(thread, card.status, theme, tone);
+  const owners = forkThreadOwnerIds(thread); // fork: owner-item
   return (
     <>
       <View layout={TOP_ROW_LAYOUT}>
@@ -1083,6 +1110,8 @@ function defaultThreadCard(
           </View>
         )}
         <View layout={STATUS_CLUSTER_LAYOUT}>
+          {/* fork: inbox */}
+          <ForkInboxCount count={context.inboxCount} color={tone.muted} />
           {props.hasQueuedMessages ? (
             <Icon name="tray.and.arrow.up" size={12} color={tone.muted} opacity={fadeOpacity} />
           ) : null}
@@ -1119,6 +1148,19 @@ function defaultThreadCard(
         </View>
       )}
       <View layout={project === null ? SUB_ROW_FLUSH_LAYOUT : SUB_ROW_INSET_LAYOUT}>
+        {/* fork: owner-item */}
+        {owners.length === 0 ? null : (
+          <View layout={OWNERS_WRAP_LAYOUT}>
+            <ForkThreadOwners
+              key={owners.join()}
+              environmentId={thread.environmentId}
+              ownerIds={owners}
+              names={false}
+              color={tone.tertiary}
+              opacity={fadeOpacity}
+            />
+          </View>
+        )}
         {error !== null ? (
           <Text
             fontSize={13}
@@ -1261,13 +1303,22 @@ export function threadRowsEqual(left: ThreadRowData, right: ThreadRowData): bool
   );
 }
 
+/** fork: no-project-label. A slim row without a project hides the icon it would draw for one. */
+function forkRowContext({ item, context }: ThreadRowData): ThreadRowContext {
+  if (item.item.variant === "card" || forkShownProject(context.project)) return context;
+  const { rowLayout } = context;
+  const icon = { id: "projectIcon", form: null, key: "projectIcon" } as const;
+  return { ...context, rowLayout: { ...rowLayout, hidden: [...rowLayout.hidden, icon] } };
+}
+
 function ThreadListRowView(props: ThreadRowData) {
   const theme = useTheme();
   const rowStyles = themeRowStyles(theme);
   const m = useMessages();
   const navigation = useNavigation<StackNavigationProp<DetailRoutes>>();
   const splitRole = useSplitRole();
-  const { item, context } = props;
+  const { item } = props;
+  const context = forkRowContext(props); // fork: no-project-label
   const { thread, variant } = item.item;
   const snoozedRow = item.item.snoozed;
   const project = context.project;
@@ -1450,6 +1501,7 @@ function ThreadListRowView(props: ThreadRowData) {
       );
       return Promise.resolve(false);
     }
+    editThreadOwner(thread, id); // fork: collab
   };
 
   const menuItems = () => {
@@ -1572,12 +1624,14 @@ function ThreadListRowView(props: ThreadRowData) {
   const projectTitle = project?.title ?? "";
   const openThread = () => {
     rememberActiveThreadSearch();
+    const match = context.searchMatch?.messageId; // fork: inbox search
     const release = warmThread({ environmentId: thread.environmentId, threadId: thread.id });
     selectSplitDetail<DetailRoutes, "Thread">(navigation, splitRole, "Thread", {
       environmentId: thread.environmentId,
       threadId: thread.id,
       title: thread.title,
       subtitle: projectTitle,
+      ...(match?.startsWith("item:fork:inbox:") ? { forkDecisionId: match } : {}), // fork: inbox search
     });
     // The thread screen's readers hold the subscription by then.
     setTimeout(release, 1000);
@@ -1742,6 +1796,10 @@ function ThreadListRowView(props: ThreadRowData) {
             )}
           </>
         )}
+        {/* fork: bots */}
+        {thread.botId ? (
+          <ForkThreadBotMark environmentId={thread.environmentId} botId={thread.botId} />
+        ) : null}
         <View layout={FLEX_ONE_LAYOUT}>
           {folderTitleParts === null ? (
             <Text
@@ -1788,6 +1846,8 @@ function ThreadListRowView(props: ThreadRowData) {
               theme,
             )
           : null}
+        {/* fork: inbox */}
+        <ForkInboxCount count={context.inboxCount} color={tone.muted} />
         {item.hasQueuedMessages ? (
           <Icon name="tray.and.arrow.up" size={12} color={tone.muted} />
         ) : null}
@@ -2046,6 +2106,7 @@ function threadRowMenu(input: {
       ]
     : [];
   const secondaryMeta: RowMenuAction[] = [
+    ...forkOwnerActions(thread, m), // fork: collab
     ...(thread.latestRun?.completedAt != null && threadRuntimeCanArchive(thread.runtime)
       ? [{ id: "mark-unread", title: m(msg("Mark unread")), image: "envelope.badge" }]
       : []),

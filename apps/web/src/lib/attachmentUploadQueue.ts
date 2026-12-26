@@ -39,6 +39,7 @@ import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { readEnvironmentScope, readPreparedConnection } from "../state/session";
 import type { AttachmentUploadState, ReadyAttachmentUpload } from "./attachmentUploadState";
+import { forkRetryAttachmentUpload } from "./forkAttachmentUploadRetry"; // fork: live-turn-guard
 
 const MAX_UPLOADS_PER_ENVIRONMENT = 3;
 const UPLOAD_STALL_TIMEOUT_MS = 5 * 60_000;
@@ -549,12 +550,13 @@ export function retryAttachmentUpload(input: {
   if (previous?.status === "failed" && previous.attachmentId) {
     deletePendingUpload(previous.environmentId, previous.attachmentId);
   }
-  if (previous && "previous" in previous && previous.previous) {
-    setUploadState(input.image.id, previous.previous);
-  } else {
-    clearUploadState(input.image.id);
-  }
-  startAttachmentUpload(input);
+  // fork: live-turn-guard
+  forkRetryAttachmentUpload(input, previous, {
+    setUploadState,
+    clearUploadState,
+    startAttachmentUpload,
+    refreshExpiredAttachmentUploads,
+  });
 }
 
 /** Verifies uploads before stash restore; pending uploads expire after 24 hours. */

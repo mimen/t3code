@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.mimen.t3code.fork</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>SproutCode</name>
+  <summary>Desktop GUI for coding agents</summary>
+  <developer id="com.mimen">
+    <name>Milad Imen</name>
+  </developer>
+  <description>
+    <p>
+      SproutCode is an unofficial fork of T3 Code for coding agents. Work with your
+      existing agent subscriptions, review code changes, and run commands in
+      your projects.
+    </p>
+    <p>
+      Connect from desktop, web, or mobile to continue working remotely.
+    </p>
+  </description>
+  <launchable type="desktop-id">t3code.desktop</launchable>
+  <icon type="stock">t3code</icon>
+  <provides>
+    <binary>t3code</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="homepage">https://github.com/mimen/sproutcode</url>
+  <url type="bugtracker">https://github.com/mimen/sproutcode/issues</url>
+  <url type="vcs-browser">https://github.com/mimen/sproutcode</url>
+</component>

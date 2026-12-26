@@ -1,3 +1,4 @@
+import { isTodayTab, type TodayTab } from "@t3tools/client-runtime/state/fork-today"; // fork: today
 import { promptLinkSearchFromQuery } from "../features/prompt-links/prompt-link-model.ts";
 import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
 
@@ -7,6 +8,8 @@ import type { ServerSettingsPage, SettingsRoutes } from "../routes.ts";
  */
 export type AppLink =
   | { readonly kind: "chats" }
+  | { readonly kind: "today"; readonly view: TodayTab } // fork: today
+  | { readonly kind: "inbox"; readonly item?: string } // fork: inbox
   | { readonly kind: "usage" }
   | { readonly kind: "workflows" }
   | { readonly kind: "workflow-run"; readonly environmentId: string; readonly runId: string }
@@ -205,6 +208,17 @@ export function parseAppLink(href: string): AppLink | null {
       if (segments.length !== 1) return null;
       const promptSearch = promptLinkSearchFromQuery(query);
       return promptSearch ? { kind: "new-chat", promptSearch } : { kind: "new-chat" };
+    }
+    // fork: inbox
+    case "bots": {
+      // fork: today
+      if (segments[1] === "today" && segments.length === 2) {
+        const view = query.get("view");
+        return { kind: "today", view: isTodayTab(view) ? view : "overview" };
+      }
+      if (segments[1] !== "questions" || segments.length !== 2) return null;
+      const item = query.get("item");
+      return item ? { kind: "inbox", item } : { kind: "inbox" };
     }
     case "workflows": {
       if (segments.length === 1) return { kind: "workflows" };

@@ -25,6 +25,9 @@ const badgeVariants = cva(
         default: "bg-primary text-primary-foreground [button&,a&]:hover:bg-primary/90",
         destructive: "bg-destructive text-white [button&,a&]:hover:bg-destructive/90",
         error: "bg-destructive/8 text-destructive-foreground dark:bg-destructive/16",
+        // fork: inbox. The color the thread list gives a thread that waits on an answer.
+        // oxlint-disable-next-line shadcn/no-raw-colors -- that status has no theme color to name
+        input: "bg-indigo-500/10 text-indigo-600 dark:bg-indigo-400/16 dark:text-indigo-300",
         info: "bg-info/8 text-info-foreground dark:bg-info/16",
         outline:
           "border-input bg-background text-foreground dark:bg-input/32 [button&,a&]:hover:bg-accent/50 dark:[button&,a&]:hover:bg-input/48",

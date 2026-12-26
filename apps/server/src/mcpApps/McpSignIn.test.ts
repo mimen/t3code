@@ -333,8 +333,8 @@ const withHarness = <A, E>(
         layerNotices,
         layerGateway,
         layerOAuth,
-        layerSettings,
         layerCore,
+        layerSettings, // fork: bots. The harness exposes its own settings, and the later layer wins.
       ),
     ),
   );
@@ -632,8 +632,8 @@ const withToolsHarness = <A, E, R = never>(
         layerNotices,
         layerGateway,
         layerOAuth,
-        layerSettings,
         layerCore,
+        layerSettings, // fork: bots. The harness exposes its own settings, and the later layer wins.
       ),
     ),
   );

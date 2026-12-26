@@ -7,6 +7,7 @@ import { FeedbackRequestCard } from "./FeedbackRequestCard";
 import { HandoffRequestCard } from "./HandoffRequestCard";
 import { LinkRequestCard } from "./LinkRequestCard";
 import { SecretRequestCard } from "./SecretRequestCard";
+import { CommaDraftCard } from "./CommaDraftCard"; // fork: comma-drafts
 import { TimelineRowCtx, type TimelineRow } from "./timelineRowContext";
 
 export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "event" }> }) {
@@ -75,6 +76,22 @@ export function V2EventTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
         visibility={visibility}
       />
     );
+  }
+  if (item.type === "comma_draft") {
+    // fork: comma-drafts
+    if (
+      visibility !== "local" ||
+      row.projectedItem.sourceThreadId !== item.threadId ||
+      ctx.threadRef?.threadId !== item.threadId ||
+      ctx.threadRef.environmentId !== ctx.activeThreadEnvironmentId
+    ) {
+      return (
+        <p className="text-sm whitespace-pre-wrap wrap-anywhere text-muted-foreground">
+          {item.recipientName} · {item.text}
+        </p>
+      );
+    }
+    return <CommaDraftCard environmentId={ctx.activeThreadEnvironmentId} item={item} />;
   }
   if (item.type === "link_request") {
     return (

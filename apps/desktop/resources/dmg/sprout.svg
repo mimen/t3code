@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="864" viewBox="0 0 640 432">
+  <rect width="640" height="432" fill="#221C37"/>
+  <text x="320" y="100" fill="#F2F8F5" font-family="Helvetica Neue, Helvetica" font-size="22" font-weight="bold" text-anchor="middle">Drag SproutCode into Applications</text>
+  <path fill="#B8EF60" d="M284 200h54v-6h-6v-6h-6v-6h12v6h6v6h6v6h6v8h-6v6h-6v6h-6v6h-12v-6h6v-6h6v-6h-54z"/>
+  <text x="320" y="367" fill="#D6D3E7" font-family="Helvetica Neue, Helvetica" font-size="13" text-anchor="middle">Open SproutCode from your Applications folder.</text>
+</svg>

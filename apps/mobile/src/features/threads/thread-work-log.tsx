@@ -1,3 +1,5 @@
+import { ForkDecisionBody, ForkDecisionLink } from "./ForkDecisionLink"; // fork: inbox
+import { ForkQuestionLead, forkQuestionLead } from "./ForkDecisionLink"; // fork: inbox
 import { ProviderIcon } from "../../components/ProviderIcon";
 import { Button } from "../../components/ui/Button";
 import { ProposedPlanCard } from "./ProposedPlanCard";
@@ -80,6 +82,7 @@ import { cn } from "../../lib/cn";
 import { tryOpenExternalUrl } from "../../lib/openExternalUrl";
 import { THREAD_WORK_ROW_MIN_HEIGHT, type deriveThreadWorkLogSizing } from "../../lib/layout";
 import {
+  forkInboxDetail, // fork: inbox
   formatItemFullDetail,
   type ThreadFeedActivity,
   type WorkRowCopyRequest,
@@ -1234,8 +1237,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     call && shownItem.type === "command_execution" && shownItem.exitCode
       ? shownItem.exitCode
       : null;
+  const decision = expanded ? forkInboxDetail(shownItem, messages) : undefined; // fork: inbox
   const fullDetail =
     expanded &&
+    !decision &&
     !reasoning &&
     !call &&
     !row.workEntry.questionAnswer &&
@@ -1287,6 +1292,10 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
     row.projectedItem.item.type === "error" &&
     row.projectedItem.item.failure.class === "usage_limit" &&
     row.projectedItem.item.status !== "completed";
+  if (row.forkLink?.delivery)
+    return <ForkDecisionLink row={row} environmentId={props.environmentId} />; // fork: inbox
+  // fork: inbox. A question row says its question, then its answer or how it closed.
+  const lead = forkQuestionLead(shownItem, answerPreview, history !== null);
   const iconIsDestructive =
     !isSystemNotice && !isUsageLimit && (row.icon === "alert" || row.icon === "warning");
   const failed = row.status === "failure";
@@ -1348,6 +1357,12 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
                   : gt`Double tap to show full details. Long press to copy.`
                 : gt`Long press to copy.`
         }
+        // fork: inbox
+        {...(lead && {
+          accessibilityLabel: failed
+            ? gt`${{ preview: lead.label }}, tool call failed`
+            : lead.label,
+        })}
         accessibilityState={canExpand ? { expanded } : undefined}
         onPress={() => {
           if (notifiedSubagentThreadId !== undefined) {
@@ -1369,7 +1384,9 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
         }}
         onLongPress={() => props.onCopyRow({ row, fetchedItem, isRead })}
       >
-        {row.live && !expanded ? (
+        {lead ? (
+          <ForkQuestionLead {...lead} expanded={expanded} /> // fork: inbox
+        ) : row.live && !expanded ? (
           <ShimmeringWorkContent
             environmentId={props.environmentId}
             icon={icon}
@@ -1486,6 +1503,7 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
 
       {expanded &&
       (reasoning ||
+        decision ||
         fullDetail ||
         call ||
         fetchedOutput ||
@@ -1498,7 +1516,17 @@ const ThreadWorkLogRow = function ThreadWorkLogRow(
           layout={WORK_LOG_LAYOUT_TRANSITION}
           className={reasoning ? "ml-7 py-1" : "pb-1 pt-0.5"}
         >
-          {history ? (
+          {/* fork: inbox */}
+          {decision ? (
+            <ForkDecisionBody
+              key={row.id}
+              row={row}
+              environmentId={props.environmentId}
+              entries={history?.entries ?? []}
+            >
+              {props.renderReasoning(decision)}
+            </ForkDecisionBody>
+          ) : history ? (
             <QuestionAnswerHistory environmentId={props.environmentId} entries={history.entries} />
           ) : null}
           {viewedImagePath ? (

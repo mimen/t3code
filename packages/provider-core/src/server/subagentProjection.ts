@@ -70,6 +70,14 @@ export function makeSubagentChildThread(input: {
     delegatedFrom: _delegatedFrom,
     handoff: _handoff,
     group: _group,
+    // fork: bots — bot state belongs only to the bot's own thread, never its subagents.
+    botReport: _botReport,
+    botReply: _botReply,
+    botChatAt: _botChatAt,
+    botLimit: _botLimit,
+    ownerBotThreadId: _ownerBotThreadId,
+    coOwnerBotThreadIds: _coOwnerBotThreadIds, // fork: collab
+    botInbox: _botInbox,
     ...inherited
   } = input.parentThread;
   return {
@@ -105,6 +113,7 @@ export function makeSubagentChildThread(input: {
     snoozedAt: null,
     pinnedAt: null,
     pinOrderKey: null,
+    botId: null, // fork: bots
     autoSettleDisabledAt: null,
     // A guest link belongs to the thread it was made for.
     guestShare: null,

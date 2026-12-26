@@ -87,6 +87,11 @@ vi.mock("../state/threadHandoff", () => ({
 }));
 vi.mock("../state/environments", () => ({ usePrimaryEnvironmentId: () => "primary" }));
 vi.mock("../state/threads", () => ({ threadEnvironment: { updateMetadata: "metadata" } }));
+// fork: bots
+vi.mock("../state/forkBots", () => ({
+  readForkBotMenuState: () => ({ current: null, list: null }),
+  useForkBotMenuHandler: () => async () => false,
+}));
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: () => async () => {
     recordEffect("metadata");

@@ -1,6 +1,7 @@
 import type { RelayClientDeviceRecord } from "@t3tools/contracts/relay";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { SmartphoneIcon } from "lucide-react";
+import { UPSTREAM_APP_NAME } from "../../forkBrand"; // fork: branding
 
 import { useManagedRelayDevices } from "../../cloud/managedRelayState";
 import { useClientSettings } from "../../hooks/useSettings";
@@ -111,8 +112,8 @@ function EmptyMobileClients() {
         </EmptyTitle>
         <EmptyDescription>
           <T>
-            Install T3 Code on your phone and sign in to T3 Connect to get push notifications and
-            Live Activities.
+            Install <Var>{UPSTREAM_APP_NAME}</Var> on your phone and sign in to T3 Connect to get
+            push notifications and Live Activities.
           </T>
         </EmptyDescription>
       </EmptyHeader>

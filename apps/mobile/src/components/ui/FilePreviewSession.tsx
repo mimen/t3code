@@ -189,6 +189,14 @@ function ResolvedFilePreview(
     return (
       <Viewer
         source={{ kind: "image", images, selectedIndex }}
+        // fork: inbox. By index, as the resolved pictures are copies of the ones given.
+        forkChoose={
+          props.source.forkChoose &&
+          ((picture) => {
+            const index = images.findIndex((image) => image === picture);
+            if (items[index]) props.source.forkChoose?.(items[index]);
+          })
+        }
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
         onPresent={props.onPresent}

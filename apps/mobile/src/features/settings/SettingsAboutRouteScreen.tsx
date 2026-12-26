@@ -128,7 +128,11 @@ function AppSettingsSection() {
   );
 
   return (
-    <SettingsSection title={gt({ context: "settings section about this mobile app" })`App`}>
+    <SettingsSection
+      title={gt({ context: "settings section about this mobile app" })`App`}
+      // fork: branding
+      footer={gt`SproutCode is an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.`}
+    >
       <SettingsRow icon="internaldrive" label={gt`Client Storage`} target="SettingsClientStorage" />
       <SettingsRow icon="stethoscope" label={gt`Diagnostics`} target="SettingsDiagnostics" />
       <SettingsRow

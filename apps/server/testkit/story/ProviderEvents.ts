@@ -509,6 +509,8 @@ export const ProviderEvents = {
       readonly class?: OrchestrationV2ProviderFailure["class"];
       readonly code?: string;
       readonly resetInMs?: number;
+      /** Null is what an adapter reports when the provider did not say. */
+      readonly retryable?: boolean | null; // fork: bots
       readonly childTurnsContinue?: boolean;
       /** The provider's last retry before giving up, which started this long ago. */
       readonly retry?: OrchestrationV2ProviderRetry & { readonly startedMsAgo: number };
@@ -533,7 +535,7 @@ export const ProviderEvents = {
                 class: input.class ?? "provider_error",
                 message: input.message,
                 code: input.code ?? null,
-                retryable: false,
+                retryable: input.retryable === undefined ? false : input.retryable,
                 ...(input.resetInMs === undefined
                   ? {}
                   : {

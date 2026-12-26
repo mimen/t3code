@@ -102,6 +102,8 @@ import { resolveProviderCatalog } from "../../provider/ModelManifest.ts";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
+import * as ServerSettings from "../../serverSettings.ts"; // fork: bots
+import * as ForkBots from "../ForkBots.ts"; // fork: bots
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
   ClaudeSdkFrames,
@@ -327,9 +329,13 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
       } satisfies ProviderAdapter.ProviderAdapterTurnInput;
     });
 
-  const startTurn = (text: string, opts: ClaudeTurnOptions = {}) =>
+  const startTurn = (
+    text: string,
+    opts: ClaudeTurnOptions = {},
+    turn: Partial<ProviderAdapter.ProviderAdapterTurnInput> = {}, // fork: bots
+  ) =>
     Effect.gen(function* () {
-      const input = yield* buildTurnInput(text, opts);
+      const input = { ...(yield* buildTurnInput(text, opts)), ...turn }; // fork: bots
       yield* harness.session.startTurn(input);
       return input;
     });
@@ -732,7 +738,7 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     },
   } as const;
 
-  it("pre-approves only read-only t3-code tools in a read-only sandbox and matches toolkit annotations", () => {
+  it("pre-approves read-only t3-code tools and own-thread Inbox communication in a read-only sandbox", () => {
     const mcpSession = makeMcpSession(ThreadId.make("thread-claude-mcp-read-only"));
     const overrides = ClaudeAdapter.claudeMcpQueryOverrides({
       mcpSession,
@@ -743,6 +749,8 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       allowedTools: [
         ...ClaudeAdapter.CLAUDE_READ_ONLY_ALLOWED_TOOLS,
         ...ClaudeAdapter.CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS,
+        "mcp__t3-code__t3_ask_user",
+        "mcp__t3-code__t3_update_request", // fork: inbox
       ],
       mcpServers: T3_MCP_SERVERS,
     });
@@ -918,6 +926,76 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
     assert.notInclude(encodeJsonString(logged), "secret-claude-token");
     assert.notInclude(encodeJsonString(logged), "secret-settings-key");
   });
+
+  // fork: inbox
+  it("routes Claude questions through the Inbox only with T3 MCP", () => {
+    const options = (mcp: boolean) =>
+      ClaudeAdapter.makeClaudeQueryOptions({
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        nativeThreadId: "native-thread-claude-inbox",
+        botInstructions: "Review the album.",
+        resume: false,
+        cwd: "/workspace",
+        ...(mcp
+          ? { mcpServers: { "t3-code": { type: "http" as const, url: "http://127.0.0.1/mcp" } } }
+          : {}),
+        environment: {},
+      });
+    assert.include(options(true).disallowedTools ?? [], "AskUserQuestion");
+    assert.isUndefined(options(false).disallowedTools);
+    const prompt = (options(true).systemPrompt as { readonly append?: string }).append ?? "";
+    assert.include(prompt, "t3_ask_user");
+    assert.isAbove(prompt.indexOf("Review the album."), prompt.indexOf("t3_ask_user"));
+  });
+
+  // fork: bots
+  it.effect(
+    "appends a bot thread's brief from its bot file and opens without one when it is missing",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-claude-bot-" });
+        yield* fileSystem.writeFileString(
+          NodePath.join(cwd, "needs-you.md"),
+          "---\nname: Needs you\n---\nTriage the needs-you queue.\n",
+        );
+        const botTurn = (botId: string) =>
+          Effect.flatMap(ForkBots.ForkBots, (bots) =>
+            ForkBots.forkBotInstructions(bots, botId),
+          ).pipe(
+            Effect.map((botInstructions) =>
+              botInstructions === undefined ? {} : { botInstructions },
+            ),
+            Effect.provide(
+              ForkBots.layer.pipe(
+                Layer.provide(ServerSettings.layerTest({ forkBotsDirectory: cwd })),
+              ),
+            ),
+          );
+        let openSeq = 0;
+        const openWith = (turn: Partial<ProviderAdapter.ProviderAdapterTurnInput>) =>
+          Effect.scoped(
+            Effect.gen(function* () {
+              const h = yield* makeClaudeHarness({
+                threadId: ThreadId.make(`thread-claude-bot-${++openSeq}`),
+                runtimePolicy: { cwd },
+              });
+              yield* h.startTurn("What is the sentinel?", {}, turn);
+              return h.claude.latestOptions()!;
+            }),
+          );
+        const appendOf = (opts: ClaudeAdapter.ClaudeAgentSdkQueryOptions) =>
+          (opts.systemPrompt as { readonly append?: string } | undefined)?.append;
+        const plain = yield* openWith({});
+        const bot = yield* openWith(yield* botTurn("needs-you"));
+        assert.equal(
+          appendOf(bot),
+          `${appendOf(plain)}\n\n<bot id="needs-you">\nThis thread holds a standing bot. End every run with \`t3_bot_status\`: your open asks for the user and a one-line status. Its brief, from needs-you.md:\n\nTriage the needs-you queue.\n</bot>`,
+        );
+        const missing = yield* openWith(yield* botTurn("gone"));
+        assert.equal(appendOf(missing), appendOf(plain));
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
 
   it("gives native subagents browser and device blocks only with the corresponding access", async () => {
     const NOT_INSTALLED_BROWSER_RULE =
@@ -2247,6 +2325,34 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
       if (result?.behavior === "allow") {
         assert.deepEqual(result.updatedInput, row.toolInput);
         assert.equal(result.toolUseID, "tool-plan-write");
+      }
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // fork: inbox
+  it.effect("Plan mode accepts only the connected T3 Inbox communication tools", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "plan",
+          approvalPolicy: "never",
+        },
+      });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(makeMcpSession(h.threadId));
+      yield* h.startTurn("Review the choices.");
+      for (const [toolName, expected] of [
+        ["mcp__t3-code__t3_ask_user", "allow"],
+        ["mcp__t3-code__t3_update_request", "allow"],
+        ["mcp__other__t3_ask_user", "deny"],
+        ["mcp__t3-code__t3_thread_send", "deny"],
+      ] as const) {
+        const response = yield* h.claude.requestToolPermission({
+          toolName,
+          toolInput: {},
+          toolUseID: toolName,
+        });
+        assert.equal(response?.behavior, expected, toolName);
       }
     }).pipe(Effect.provide(layerAdapterTest)),
   );

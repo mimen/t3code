@@ -53,6 +53,7 @@ import { textDirection } from "~/textDirection";
 import { useClientSettings } from "../../hooks/useSettings";
 import { GuestShareIndicator } from "./GuestShareControls";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+import { BotBreadcrumb, OwnerBotBreadcrumb } from "./ChatHeader.forkBots"; // fork: bots
 
 interface ChatHeaderProps {
   activeThreadEnvironmentId: EnvironmentId;
@@ -337,6 +338,9 @@ export const ChatHeader = memo(function ChatHeader({
             </WorkspaceBreadcrumbSeparator>
           </>
         ) : null}
+        {/* fork: bots */}
+        {isServerThread ? <BotBreadcrumb threadRef={activeThreadRef} /> : null}
+        {isServerThread ? <OwnerBotBreadcrumb threadRef={activeThreadRef} /> : null}
         {parentThreadLink ? (
           <>
             <WorkspaceBreadcrumbItem>

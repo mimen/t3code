@@ -1,3 +1,4 @@
+import type { TodayTab } from "@t3tools/client-runtime/state/fork-today"; // fork: today
 import type { IssueCandidatesTarget } from "@t3tools/client-runtime/state/issues";
 import type { DefaultBranchConfirmableAction } from "@t3tools/client-runtime/state/vcs";
 import type {
@@ -63,7 +64,20 @@ export type DetailRoutes = AddProjectRoutes & {
   NewChatRepositories: undefined;
   NewChatProject: undefined;
   NewChatEnvironment: undefined;
+  ForkToday: { readonly view: TodayTab }; // fork: today
+  /** fork: inbox. Everything bots need the user for, one entry, the news, and what closed. */
+  ForkInbox: undefined;
+  ForkInboxItem: {
+    readonly item: string;
+    /** It is in the history rather than in the list. */
+    readonly past?: boolean;
+    readonly fromToday?: true; // fork: today
+  };
+  /** `only` is one update; without it, every one but what the list shows. */
+  ForkInboxUpdates: { readonly only?: string };
+  ForkInboxHistory: undefined;
   Thread: {
+    readonly forkDecisionId?: string; // fork: inbox search
     readonly environmentId: EnvironmentId;
     readonly threadId: ThreadId;
     readonly title: string;
@@ -78,6 +92,7 @@ export type DetailRoutes = AddProjectRoutes & {
     readonly number: number;
     readonly title: string;
     readonly initialSummary?: PullRequestListEntry | PullRequestSummary;
+    readonly forkLands?: true; // fork: inbox
   };
   /** A pull request's changed files; `PullRequestDiff` shows them, opened at `path`. */
   PullRequestFiles: DetailRoutes["PullRequest"];
@@ -215,6 +230,8 @@ export type DetailRoutes = AddProjectRoutes & {
   ImagePreview: {
     readonly environmentId: EnvironmentId;
     readonly title: string;
+    /** fork: inbox. The question whose options these pictures are, one each. */
+    readonly forkChoice?: string;
   } & (
     | { readonly resource: AssetResource }
     /** A web image, such as one a message embeds. */

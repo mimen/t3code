@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128" role="img" aria-label="SproutCode"><title>SproutCode</title><path id="tile" d="M64 1.5C92 1.5 106.4 1.5 116.45 11.55S126.5 36 126.5 64 126.5 106.4 116.45 116.45 92 126.5 64 126.5 21.6 126.5 11.55 116.45 1.5 92 1.5 64 1.5 21.6 11.55 11.55 36 1.5 64 1.5Z" fill="#221C37"/>
+  <g id="mark" shape-rendering="crispEdges" transform="scale(8)">
+    <path fill="#5FC979" d="M7 13V9H6V8H8V7H10V9H9V13Z"/>
+    <path fill="#B8EF60" d="M2 4H5V5H7V6H8V9H5V8H3V7H2Z"/>
+    <path fill="#64CC66" d="M2 5H3V6H5V7H6V8H8V9H5V8H3V7H2Z"/>
+    <path fill="#E2F99C" d="M9 8V5H10V4H11V3H14V6H13V7H12V8Z"/>
+    <path fill="#87D943" d="M9 8V7H11V6H12V5H13V4H14V6H13V7H12V8Z"/>
+    <path fill="#7FE458" d="M7 9H8V13H7Z"/>
+    <path fill="#EA9263" d="M5 14V13H6V12H10V13H11V14Z"/>
+  </g></svg>

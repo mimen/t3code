@@ -1,4 +1,6 @@
 import { msg } from "gt-i18n";
+import type { ForkBotResolution } from "@t3tools/contracts/forkBots"; // fork: inbox
+import type { ForkInboxTalkSend } from "@t3tools/contracts/forkInboxTalk"; // fork: inbox
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import {
@@ -220,6 +222,8 @@ interface StartThreadBootstrap {
 }
 
 export interface StartThreadTurnInput extends ThreadCommandInput {
+  readonly forkInboxTalk?: ForkInboxTalkSend | undefined; // fork: inbox
+  readonly forkBotResolutions?: readonly ForkBotResolution[] | undefined; // fork: inbox
   readonly manualContinuationOfRunId?: RunId;
   readonly message: {
     readonly messageId: MessageId;
@@ -263,10 +267,13 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
+  readonly forkLand?: import("@t3tools/contracts/forkInboxFacts").ForkInboxLand; // fork: inbox
+  readonly forkOffer?: import("@t3tools/contracts/forkCalendar").ForkOfferTimes; // fork: inbox
   readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
 }
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
+  readonly forkRevision?: number | undefined; // fork: inbox
   readonly requestId: RuntimeRequestId;
 }
 
@@ -363,7 +370,8 @@ export function withCommandDispatch<A, E, R, D>(
   });
 }
 
-const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
+// fork: bots, collab
+export const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
   const observe = yield* CommandDispatchObserver;
   if (observe === undefined)
     return yield* request(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, command);
@@ -960,6 +968,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
     return yield* dispatchMessage(
       {
         type: "message.dispatch",
+        ...(input.forkBotResolutions ? { forkBotResolutions: input.forkBotResolutions } : {}), // fork: inbox
+        ...(input.forkInboxTalk ? { forkInboxTalk: input.forkInboxTalk } : {}), // fork: inbox
         commandId,
         createdBy: "user",
         creationSource: input.creationSource ?? "web",
@@ -999,6 +1009,8 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   return yield* dispatchMessage(
     {
       type: "message.dispatch",
+      ...(input.forkBotResolutions ? { forkBotResolutions: input.forkBotResolutions } : {}), // fork: inbox
+      ...(input.forkInboxTalk ? { forkInboxTalk: input.forkInboxTalk } : {}), // fork: inbox
       commandId,
       createdBy: "user",
       creationSource: input.creationSource ?? "web",
@@ -1144,6 +1156,8 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       requestId: input.requestId,
+      ...(input.forkLand ? { forkLand: input.forkLand } : {}), // fork: inbox
+      ...(input.forkOffer ? { forkOffer: input.forkOffer } : {}), // fork: inbox
       answers: input.answers,
       ...(input.modelSelection === undefined ? {} : { modelSelection: input.modelSelection }),
       ...(input.attachmentsByQuestionId === undefined
@@ -1157,6 +1171,7 @@ export const dismissThreadUserInput = Effect.fn("EnvironmentCommands.dismissThre
   function* (input: DismissThreadUserInputInput) {
     return yield* dispatch({
       type: "thread.user-input.dismiss",
+      ...(input.forkRevision === undefined ? {} : { forkRevision: input.forkRevision }), // fork: inbox
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
       requestId: input.requestId,

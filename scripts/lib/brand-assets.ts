@@ -1,4 +1,8 @@
-export const BRAND_ASSET_PATHS = {
+// fork: branding. Keep the upstream artwork confined to its own exporter.
+export { SPROUT_ASSET_PATHS as BRAND_ASSET_PATHS } from "../fork/brand-assets.ts";
+export { BRAND_ASSET_PATHS as UPSTREAM_ASSET_PATHS };
+
+const BRAND_ASSET_PATHS = {
   developmentIconComposerProject: "assets/dev/app-icon.icon",
   developmentIosIconPng: "assets/dev/blueprint-ios-1024.png",
   developmentUniversalIconPng: "assets/dev/blueprint-universal-1024.png",
@@ -92,6 +96,13 @@ export function resolveWebIconOverrides(
   brand: WebAssetBrand,
   targetDirectory: string,
 ): ReadonlyArray<IconOverride> {
+  // fork: branding. Only the upstream exporter writes the original public directory.
+  if (targetDirectory !== "apps/web/public") {
+    return Object.values(WEB_ICON_TARGET_FILENAMES).map((name) => ({
+      sourceRelativePath: `assets/sprout/web/${name}`,
+      targetRelativePath: `${targetDirectory}/${name}`,
+    }));
+  }
   const sourcePaths = WEB_ICON_SOURCE_PATHS_BY_BRAND[brand];
   return [
     {

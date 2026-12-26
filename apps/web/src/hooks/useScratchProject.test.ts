@@ -20,6 +20,7 @@ function actions(
   primary: EnvironmentId | null,
   localRoot: string | null,
   remoteRoot: string | null = "/remote/scratch",
+  remembered: EnvironmentId | null = null,
 ) {
   const environments = [
     scratchEnvironment(local, localRoot),
@@ -31,6 +32,7 @@ function actions(
     primaryEnvironmentId: () => primary,
     registry: AtomRegistry.make(),
     handleNewThread: async () => null,
+    rememberedEnvironmentId: () => remembered,
   });
 }
 
@@ -38,5 +40,12 @@ describe("scratchEnvironmentId", () => {
   it("prefers the primary environment over the one on screen", () => {
     expect(actions(local, "/local/scratch").scratchEnvironmentId(remote)).toBe(local);
     expect(actions(local, "/local/scratch").scratchEnvironmentId(null)).toBe(local);
+  });
+
+  it("prefers the remembered machine while it still offers a scratch root", () => {
+    expect(actions(local, "/local/scratch", undefined, remote).scratchEnvironmentId(null)).toBe(
+      remote,
+    );
+    expect(actions(local, "/local/scratch", null, remote).scratchEnvironmentId(null)).toBe(local);
   });
 });

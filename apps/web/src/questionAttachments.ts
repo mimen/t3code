@@ -1,3 +1,4 @@
+import { keepUnsentReplies } from "./components/chat/forkQuestionDrafts"; // fork: inbox
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   setPendingUserInputCustomAnswer,
@@ -170,7 +171,10 @@ export function createPendingUserInputVoicePersistentDraft(input: {
   };
 }
 
-function questionAttachmentDraftPrefix(environmentId: EnvironmentId, threadId: ThreadId): string {
+export function questionAttachmentDraftPrefix(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+): string {
   return `${encodeURIComponent(JSON.stringify(environmentId))}:question-${encodeURIComponent(JSON.stringify(threadId))}-`;
 }
 
@@ -384,7 +388,7 @@ function pruneResolvedQuestionAttachmentDrafts(
  * edit the composer may be showing) with the thread chips they reference and
  * every file or image attached to them.
  */
-function returnUnsentAnswersToThreadDraft(
+export function returnUnsentAnswersToThreadDraft(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   unansweredRequestIds: ReadonlyArray<RuntimeRequestId>,
@@ -452,7 +456,9 @@ function returnUnsentAnswersToThreadDraft(
 // Resolution can come from anywhere: another device, an interrupt, the turn
 // ending, or a reload over drafts for requests resolved meanwhile. One listener,
 // so unsent answers and their chips are read before their drafts are pruned.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
+onThreadRequestsResolved((event) => {
+  const { environmentId, threadId, pendingRequestIds, unansweredRequestIds } =
+    keepUnsentReplies(event); // fork: inbox
   pruneResolvedTrackedPendingRequests(environmentId, threadId, pendingRequestIds);
   returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
   usePendingUserInputAnswers.setState(

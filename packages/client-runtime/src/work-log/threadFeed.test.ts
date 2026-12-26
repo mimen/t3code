@@ -34,6 +34,7 @@ import {
   createThreadFeedCache,
   deriveThreadFeedPresentation,
   messageFoldRunId,
+  threadFeedActivityId, // fork: inbox
   threadFeedEntryMatchesSource,
   type ThreadFeedCache,
   type ThreadFeedEntry,
@@ -108,6 +109,25 @@ it("keeps an MCP app call's tool activity beside its app card", () => {
   expect(activities[0]?.getFullDetail()).toContain("@type:view");
 });
 
+it("finds a draft the jump pill points to", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("comma-draft:1", "2026-08-29T00:00:00.000Z", 1),
+    type: "comma_draft",
+    conversationId: "conversation",
+    draftId: "draft",
+    draftUpdatedAt: 1,
+    platform: "imessage",
+    recipientName: "Sam",
+    recipientAddress: "",
+    text: "Doors are at 9",
+    attachments: [],
+    url: "",
+    draftStatus: "open",
+  };
+  const feed = buildThreadFeed([projected(item, 0)]);
+  expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, item.id))).toBe(true);
+});
+
 it("keeps historical plan detail accessible from its paged turn item", () => {
   const item = {
     ...base("historical-plan", "2026-08-29T00:00:00.000Z", 1),
@@ -147,6 +167,25 @@ it("keeps historical plan detail accessible from its paged turn item", () => {
     false,
   );
   expect(messageFoldRunId(entries, item.id, presented)).toBe(runId);
+});
+
+it("finds a draft the jump pill points to", () => {
+  const item: OrchestrationV2TurnItem = {
+    ...base("comma-draft:1", "2026-08-29T00:00:00.000Z", 1),
+    type: "comma_draft",
+    conversationId: "conversation",
+    draftId: "draft",
+    draftUpdatedAt: 1,
+    platform: "imessage",
+    recipientName: "Sam",
+    recipientAddress: "",
+    text: "Doors are at 9",
+    attachments: [],
+    url: "",
+    draftStatus: "open",
+  };
+  const feed = buildThreadFeed([projected(item, 0)]);
+  expect(feed.some((entry) => threadFeedEntryMatchesSource(entry, item.id))).toBe(true);
 });
 
 it("shows a compact command as one mobile divider before, during, and after compaction", () => {
@@ -666,6 +705,156 @@ describe("buildThreadFeed", () => {
       (entry) => entry.type === "run-fold",
     );
     expect(fold).toMatchObject({ label: "Worked for 1s", createdAt: "2026-06-20T00:00:02.000Z" });
+  });
+
+  // fork: inbox
+  it("keeps a searched decision addressable outside a folded run after paging", () => {
+    const requestId = RuntimeRequestId.make("fork:inbox:art:0");
+    const row = projected(
+      {
+        ...base("item:" + requestId, "2026-06-20T00:00:02.000Z", 2),
+        type: "user_input_request",
+        requestId,
+        questions: [
+          {
+            id: "decision-1",
+            header: "Artwork",
+            question: "Which cover?",
+            options: [],
+            forkRevision: 1,
+            forkContext: "The amber sleeve is matte.",
+          },
+        ],
+        status: "cancelled",
+        title: "The pressing was cancelled.",
+      },
+      2,
+    );
+    const page = mergeOlderHistoryIntoProjection(
+      { ...v2Projection, visibleTurnItems: [projected(assistantMessage(), 3)] },
+      [projected(userMessage(), 0), projected(command(), 1), row],
+    );
+    const feed = buildThreadFeed(page.visibleTurnItems);
+    const shown = deriveThreadFeedPresentation(
+      feed,
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "zen", revealedMessageId: null },
+    );
+    for (const entries of [feed, shown]) {
+      const hit = entries.find((entry) => threadFeedEntryMatchesSource(entry, row.item.id));
+      expect(hit?.id).toBe(threadFeedActivityId(row));
+      expect(hit?.type === "activity-group" && hit.activities[0]?.getFullDetail()).toContain(
+        "amber sleeve",
+      );
+    }
+    if (row.item.type !== "user_input_request") throw new Error("Missing request");
+    const answered = projected(
+      {
+        ...row.item,
+        status: "completed",
+        title: null,
+        questionAnswer: {
+          requestId,
+          answers: { "decision-1": "Amber" },
+          attachmentsByQuestionId: {},
+        },
+      },
+      2,
+    );
+    const delivery = projected(
+      {
+        ...userMessage("2026-06-20T00:00:04.000Z"),
+        creationSource: "server",
+        id: TurnItemId.make("delivery"),
+        messageId: MessageId.make(`async-answer:${requestId}`),
+        runId: RunId.make("next"),
+        text: "[Inbox answer] Amber",
+      },
+      4,
+    );
+    const cache = createThreadFeedCache();
+    const intervening = projected(assistantMessage(), 3);
+    expect(buildThreadFeed([delivery], { cache })[0]?.type).toBe("message");
+    expect(buildThreadFeed([answered, delivery], { cache })).toHaveLength(1);
+    const linked = deriveThreadFeedPresentation(
+      buildThreadFeed([answered, intervening, delivery], { cache }),
+      null,
+      new Set(),
+      new Set(),
+      null,
+      false,
+      undefined,
+      { toolCallVisibility: "zen", revealedMessageId: null },
+    );
+    for (const [from, to] of [
+      [answered, delivery],
+      [delivery, answered],
+    ] as const) {
+      const hit = linked.find((entry) => threadFeedEntryMatchesSource(entry, from.item.id));
+      expect(hit?.type === "activity-group" && hit.activities[0]?.forkLink).toMatchObject({
+        delivery: from === delivery,
+        topic: "Artwork",
+        target: to.item.id,
+        answeredAt: "2026-06-20T00:00:04.000Z",
+      });
+    }
+    expect(
+      linked.some((entry) => entry.type === "message" && entry.id.startsWith("async-answer:")),
+    ).toBe(false);
+    if (answered.item.type !== "user_input_request") throw new Error("Missing answer");
+    const at = "2026-06-20T00:00:05.000Z";
+    const work = projected({ ...command(at), runId: delivery.item.runId }, 5);
+    const recorded = projected(
+      {
+        ...answered.item,
+        forkWork: {
+          itemId: work.item.id,
+          kind: "command_execution",
+          at,
+          summary: "Checked amber artwork",
+          driver: ProviderDriverKind.make("codex"),
+        },
+      },
+      2,
+    );
+    expect(formatItemCopyText(recorded, recorded.item)).toContain(
+      "Codex · " + at + " · Checked amber artwork",
+    );
+    const withWork = (request: OrchestrationV2ProjectedTurnItem, reveal = false) =>
+      deriveThreadFeedPresentation(
+        buildThreadFeed([request, intervening, delivery, work], { cache }),
+        null,
+        new Set(),
+        new Set(),
+        null,
+        false,
+        cache,
+        {
+          toolCallVisibility: reveal ? "hideAll" : "zen",
+          revealedMessageId: reveal ? MessageId.make(work.item.id) : null,
+        },
+      );
+    const matchesWork = (entry: ThreadFeedEntry) =>
+      threadFeedEntryMatchesSource(entry, work.item.id);
+    expect(withWork(answered).some(matchesWork)).toBe(false);
+    expect(withWork(recorded, true).find(matchesWork)?.id).toBe(threadFeedActivityId(work));
+    const updated = withWork(recorded);
+    const source = updated.find(matchesWork);
+    expect(source?.id).toBe(threadFeedActivityId(work));
+    expect(source?.type === "activity-group" && source.activities[0]?.forkLink).toBeUndefined();
+    const origin = updated.find((entry) => threadFeedEntryMatchesSource(entry, recorded.item.id));
+    expect(origin?.type === "activity-group" && origin.activities[0]?.forkLink?.target).toBe(
+      delivery.item.id,
+    );
+    expect(withWork(answered).some(matchesWork)).toBe(false);
+    expect(buildThreadFeed([answered, intervening], { cache })[0]).toMatchObject({
+      activities: [expect.not.objectContaining({ forkLink: expect.anything() })],
+    });
   });
 
   it("keeps async answers in question history instead of user bubbles", () => {

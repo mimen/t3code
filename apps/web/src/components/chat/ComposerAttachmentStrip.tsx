@@ -190,7 +190,7 @@ export function ComposerAttachmentMediaRow({
   readonly environmentId: EnvironmentId;
   readonly attachmentDraftTarget: ScopedThreadRef | DraftId;
   readonly canOperateThread: boolean;
-  readonly onCopySnapshot: (imageId: string) => Promise<void>;
+  readonly onCopySnapshot?: (imageId: string) => Promise<void>; // fork: inbox
   readonly onSaveImageEdit: (imageId: string, file: File) => Promise<EditedImage | null>;
   readonly onExpandImage: (preview: ExpandedImagePreview) => void;
   readonly onFileOpen: (attachment: ChatFileAttachment) => void;
@@ -286,7 +286,9 @@ export function ComposerAttachmentMediaRow({
               {source?.kind === "snap-shot" ? (
                 <SnapShotAttachmentDetails
                   source={source}
-                  onCopySnapshot={ready ? () => onCopySnapshot(ready.id) : undefined}
+                  onCopySnapshot={
+                    ready && onCopySnapshot ? () => onCopySnapshot(ready.id) : undefined
+                  }
                   className={cn(
                     upload?.status === "uploading" && "bottom-4",
                     upload?.status === "failed" && "bottom-8",

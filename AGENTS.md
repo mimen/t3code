@@ -1,5 +1,7 @@
 # T3 Code
 
+> **This checkout is a fork.** Read [FORK.md](FORK.md) and the `fork` skill before changing anything: fork code goes in fork-owned files, upstream files get only small `fork:` hooks, and every touched upstream file is listed in FORK.md. The fork's own copy stays English: mark it for translation as lint requires, but never commit `i18n:generate` output, so the catalogs stay identical to upstream's. Do not launch desktop apps or dev servers unless asked. Before you say a change works, run `~/Documents/milad-vault/ClaudeConfig/bin/proof run` or `~/Documents/milad-vault/ClaudeConfig/bin/proof job all` ([verify](.claude/skills/verify/SKILL.md)).
+
 T3 Code is a minimal GUI for coding agents. A Node WebSocket server wraps provider CLIs and agents (Codex, Claude Code, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx) and serves web, desktop, and mobile clients.
 
 You can think of T3 Code as an open source "bring-your-own-subscription" alternative to apps like Claude Desktop, Codex App, Cursor Glass and Conductor.

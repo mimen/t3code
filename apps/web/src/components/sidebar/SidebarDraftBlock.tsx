@@ -1,3 +1,4 @@
+import { forkShownProject } from "@t3tools/client-runtime/thread-row-layout"; // fork: no-project-label
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import type { ContextMenuSource } from "@t3tools/contracts";
 import { contextMenuSourceOf } from "../../contextMenuSource";
@@ -234,7 +235,7 @@ const SidebarDraftRow = memo(function SidebarDraftRow(props: {
         >
           <div className="flex h-5 min-w-0 items-center gap-1.5">
             <SquarePenIcon aria-hidden className={draftPenClassName} />
-            {props.project ? (
+            {props.project && forkShownProject(props.project) ? ( // fork: no-project-label
               <ProjectFavicon
                 project={props.project}
                 fallbackProjects={props.projectIconFallbacks}

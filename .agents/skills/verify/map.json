@@ -1,0 +1,39 @@
+{
+  "repo": "t3code",
+  "apps": {
+    "web": {
+      "roots": [
+        "apps/web/",
+        "apps/server/src/",
+        "packages/client-runtime/",
+        "packages/contracts/",
+        "packages/shared/"
+      ],
+      "pages": {
+        "dir": "apps/web/src/routes",
+        "style": "single"
+      },
+      "build": {
+        "cwd": ".",
+        "cmd": ["/bin/zsh", "-f", ".claude/skills/verify/build.sh"]
+      },
+      "start": {
+        "cwd": ".",
+        "cmd": ["node", ".claude/skills/verify/launch.mjs", "{port}"],
+        "ready": "/"
+      },
+      "signin": ["open /proof-sign-in", "see Lantern shop"],
+      "main": ["/", "/settings/general"]
+    }
+  },
+  "jobs": {
+    "bots": {
+      "what": "T3 opens to the Chief of staff, groups read right, and an agent's request reaches the Inbox",
+      "cmd": [
+        "zsh -f .claude/skills/verify/build.sh >&2 && node .claude/skills/verify/jobs/bots.mjs > \"$WORK/said\""
+      ],
+      "list": "cat \"$WORK/said\" 2>/dev/null || true",
+      "expect": ["+5"]
+    }
+  }
+}

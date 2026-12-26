@@ -13,6 +13,7 @@ import { useRefreshAssetUrl } from "../../state/assets";
 import { useMediaActions } from "../../state/mediaActions";
 import type {
   FilePreviewImages,
+  FilePreviewItem,
   FilePreviewModalProps,
   FilePreviewViewerProps,
   ResolvedFilePreviewDocument,
@@ -162,7 +163,7 @@ function DocumentPreview(props: {
   );
 }
 
-type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile"> & {
+type ImagePreviewProps = Pick<FilePreviewViewerProps, "onAttachFile" | "forkChoose"> & {
   readonly source: FilePreviewImages;
   readonly onRequestClose: () => void;
 };
@@ -195,6 +196,27 @@ function ImagePreviewPageHeader(header: { readonly imageIndex: number }) {
   );
 }
 
+// fork: inbox
+function ForkChooseFooter({ imageIndex }: { readonly imageIndex: number }) {
+  const { source, forkChoose, onRequestClose } = useContext(ImagePreviewContext)!;
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const picture = source.images[imageIndex];
+  return picture?.uri ? (
+    <View className="px-4" style={{ paddingBottom: insets.bottom + 16 }}>
+      <Button
+        fullWidth
+        tone="primary"
+        label={gt({ context: "verb, picks the picture on screen" })`Choose`}
+        onPress={() => {
+          forkChoose?.(picture as FilePreviewItem);
+          onRequestClose();
+        }}
+      />
+    </View>
+  ) : null;
+}
+
 // Images still resolving show the viewer's loading page, and remount by key once their URL arrives.
 function imageViewingProps(source: FilePreviewImages) {
   return {
@@ -216,6 +238,7 @@ function ImagePreview(props: ImagePreviewProps) {
         swipeToCloseEnabled={false}
         doubleTapToZoomEnabled
         HeaderComponent={ImagePreviewHeader}
+        FooterComponent={props.forkChoose ? ForkChooseFooter : undefined} // fork: inbox
       />
     </ImagePreviewContext>
   );
@@ -234,6 +257,7 @@ function AndroidFilePreview(props: FilePreviewViewerProps) {
         source={gallery}
         onRequestClose={props.onRequestClose}
         onAttachFile={props.onAttachFile}
+        forkChoose={props.forkChoose} // fork: inbox
       />
     );
   return (

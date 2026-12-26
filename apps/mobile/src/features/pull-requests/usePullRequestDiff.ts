@@ -30,6 +30,7 @@ export type PullRequestParams = {
   readonly navigationUrl?: string;
   readonly navigationId?: number;
   readonly initialSummary?: PullRequestListEntry | PullRequestSummary;
+  readonly forkLands?: true; // fork: inbox
 };
 
 export type PullRequestDiffParams = PullRequestParams & { readonly commit?: string };
@@ -45,6 +46,7 @@ export function pullRequestParams(params: PullRequestParams): PullRequestParams 
     ...(params.navigationUrl === undefined ? {} : { navigationUrl: params.navigationUrl }),
     ...(params.navigationId === undefined ? {} : { navigationId: params.navigationId }),
     ...(params.initialSummary === undefined ? {} : { initialSummary: params.initialSummary }),
+    ...(params.forkLands ? { forkLands: true } : {}), // fork: inbox
   };
 }
 

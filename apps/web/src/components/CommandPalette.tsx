@@ -1,3 +1,5 @@
+import { ForkBotPaletteFilter } from "./CommandPalette.forkBots"; // fork: bots
+import { filterPaletteWithBots as filterCommandPaletteGroups } from "./CommandPalette.forkSearch"; // fork: bots
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { type MessageResolver } from "../i18n/messages";
@@ -85,6 +87,7 @@ import {
   PinOffIcon,
   PlugIcon,
   SquarePenIcon,
+  SunIcon, // fork: today
   TextSearchIcon,
   UserPlusIcon,
   WorkflowIcon,
@@ -229,7 +232,6 @@ import {
   type CommandPaletteReturnContext,
   type CommandPaletteSubmenuItem,
   type CommandPaletteView,
-  filterCommandPaletteGroups,
   buildNestedSearchItems,
   filterPinnedBrowseEntries,
   getCommandPaletteInputPlaceholder,
@@ -1186,7 +1188,7 @@ function OpenCommandPaletteDialog(props: {
     ? `thread:${activeThread.environmentId}:${activeThread.id}`
     : null;
   const recentThreadItems = allThreadItems
-    .filter((item) => item.value !== activeThreadValue)
+    .filter((item) => item.value !== activeThreadValue && !item.forkBot) // fork: bots
     .toSorted(
       (left, right) =>
         (right.threadSearch ? threadRecentUse(right.threadSearch) : 0) -
@@ -1568,6 +1570,28 @@ function OpenCommandPaletteDialog(props: {
   };
 
   const actionItems: Array<CommandPaletteActionItem | CommandPaletteSubmenuItem> = [];
+  // fork: today
+  actionItems.push({
+    kind: "action",
+    value: "action:today",
+    searchTerms: ["today", "briefing", "priorities", "day"],
+    title: gt`Today`,
+    icon: <SunIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/bots/today" });
+    },
+  });
+  // fork: inbox
+  actionItems.push({
+    kind: "action",
+    value: "action:inbox",
+    searchTerms: ["inbox", "questions", "decisions", "bots"],
+    title: gt`Inbox`,
+    icon: <BotIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      await navigate({ to: "/bots/questions" });
+    },
+  });
 
   if (projects.length > 0) {
     const activeProjectTitle =
@@ -3596,6 +3620,19 @@ function OpenCommandPaletteDialog(props: {
       />
     ) : null;
 
+  // fork: bots
+  const botFilter =
+    currentView === null &&
+    !isActionsOnly &&
+    !isBrowsing &&
+    !isLinkedThreadSearch &&
+    allThreadItems.some((item) => item.forkBot);
+  const selectedBot =
+    botFilter &&
+    findHighlightedCommandPaletteItem(
+      displayedGroups,
+      highlightedItemValue ?? resultRows.itemValues[0] ?? null,
+    )?.forkBot;
   const footerActionLabel =
     newProjectFlow !== null
       ? highlightedItemValue === null
@@ -3631,8 +3668,16 @@ function OpenCommandPaletteDialog(props: {
       key={`${viewStack.length}-${browseGeneration}-${isBrowsing}-${newProjectFlow ? "new-project" : (addProjectCloneFlow?.step ?? "none")}`}
       aria-label={gt`Command palette`}
       autoHighlight={autoHighlightsFirstRow ? "always" : false}
-      footerActionLabel={footerActionLabel}
-      footerTrailing={footerTrailing}
+      footerActionLabel={selectedBot ? gt`Open bot` : footerActionLabel}
+      footerTrailing={
+        footerTrailing ??
+        (botFilter ? (
+          <ForkBotPaletteFilter
+            query={query}
+            onChange={(value) => handleQueryChange(value, null)}
+          />
+        ) : null)
+      }
       inputAccessory={inputAccessory}
       inputProps={{
         className:

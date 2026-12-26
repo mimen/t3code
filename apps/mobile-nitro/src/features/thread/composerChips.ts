@@ -8,6 +8,9 @@ import {
   assistantCitationLabel,
   collectAssistantCitations,
 } from "@t3tools/shared/assistantCitations";
+import { forkBotSymbol } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
+import type { ForkBot } from "@t3tools/contracts/forkBots";
+import { Platform } from "nitro-ui-core";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import {
   collectComposerInlineTokens,
@@ -144,6 +147,7 @@ function sizeDetail(
 }
 
 export interface ComposerChipInputs {
+  readonly botMentions?: ReadonlyMap<string, ForkBot | null>; // fork: bots
   readonly text: string;
   readonly records: ReadonlyArray<ComposerContextRecord>;
   /** The provider's user-invocable skills by name, to their display label. */
@@ -239,6 +243,17 @@ export function composerChips(input: ComposerChipInputs): {
     ...references.map((reference) => {
       const record = input.records.find((entry) => entry.contextId === reference.contextId);
       const known = knownRecord(record);
+      // fork: bots. Native editors use the bundled glyph ahead of the system symbol.
+      const bot = input.botMentions?.get(reference.contextId);
+      if (bot !== undefined) {
+        const symbol = Platform.OS === "ios" ? forkBotSymbol(bot?.icon) : undefined;
+        return chip(
+          reference,
+          reference.label,
+          { symbol: symbol ?? "cpu", icon: symbol ? null : "bot", accent: bot?.color ?? "" },
+          resolve(msg("Bot")),
+        );
+      }
       return chip(
         reference,
         record === undefined

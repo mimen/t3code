@@ -1,3 +1,4 @@
+import { forkTerminalSession } from "../../../../mobile/src/state/forkPreparedAction.ts"; // fork: inbox
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   createTerminalPasteSession,
@@ -289,7 +290,8 @@ function ThreadTerminal(props: {
     onClose: props.inspector?.onClose,
   });
   const [terminalSessionDriver] = useState(() =>
-    terminalEnvironment.createSession({
+    forkTerminalSession(terminalEnvironment, {
+      // fork: inbox
       target: { environmentId, threadId, terminalId },
       gridSize: initialAttachGridSize,
       initialInput: pendingLaunch?.initialInput,

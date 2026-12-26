@@ -46,6 +46,7 @@ import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHand
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
 import { readEnvironmentScope } from "../state/session";
+import { useForkHeaderMenu } from "../state/forkBotMenu"; // fork: bots
 import {
   readEnvironmentServerConfigLoaded,
   readEnvironmentSupportsAutoSettleOptOut,
@@ -93,6 +94,7 @@ export function useThreadActionMenu(input: {
   const router = useRouter();
   const projects = useProjects();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
+  const withForkBots = useForkHeaderMenu(); // fork: bots
   const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
   const logicalProjectKeyByPhysicalKey = buildPhysicalToLogicalProjectKeyMap({
     projects,
@@ -442,7 +444,7 @@ export function useThreadActionMenu(input: {
           return;
       }
     };
-    return { items, run };
+    return withForkBots({ items, run }, threadRef, thread); // fork: bots
   };
 
   const openMenu = (position: { x: number; y: number }, source?: ContextMenuSource) => {

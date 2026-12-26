@@ -1,0 +1,10 @@
+@reference "./index.css";
+
+/* New words since the user last wrote about an item. InboxTint.tsx marks them. */
+[data-inbox-tint] ::highlight(t3-inbox-tint) {
+  background-color: color-mix(in srgb, var(--info) 16%, transparent);
+
+  @variant dark {
+    background-color: color-mix(in srgb, var(--info) 28%, transparent);
+  }
+}

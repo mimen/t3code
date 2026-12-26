@@ -16,6 +16,8 @@ import { writeLocalStorageValue } from "../../hooks/useLocalStorage";
 import type { MessageResolver } from "../../i18n/messages";
 import { commandLabel } from "./KeybindingsSettings.logic";
 import type { ResolvedSettingsScope } from "./settingsScope";
+import { FORK_BOTS_SETTINGS_SEARCH_ITEMS } from "./settingsSearch.forkBots"; // fork: bots
+import { FORK_TEXT_GENERATION_SETTINGS_SEARCH_ITEMS } from "./settingsSearch.forkTextGeneration"; // fork: text-generation-fallbacks
 
 export type SettingsPath =
   | "/settings/projects"
@@ -33,6 +35,7 @@ export type SettingsPath =
   | "/settings/browser"
   | "/settings/devices"
   | "/settings/scheduled-tasks"
+  | "/settings/bots" // fork: bots
   | "/settings/source-control"
   | "/settings/worktrees"
   | "/settings/connections"
@@ -114,6 +117,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/browser": msg("Browser"),
   "/settings/devices": msg("Devices"),
   "/settings/scheduled-tasks": msg("Scheduled tasks"),
+  "/settings/bots": msg("Bots"), // fork: bots
   "/settings/tools": msg("Tools"),
   "/settings/source-control": msg("Source control & issues"),
   "/settings/worktrees": msg("Worktrees"),
@@ -164,6 +168,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
       "/settings/browser",
       "/settings/devices",
       "/settings/scheduled-tasks",
+      "/settings/bots", // fork: bots
     ],
   },
   {
@@ -462,9 +467,13 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Sidebar header"), // fork: branding
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [
+      msg(
+        "automatic day night sun moon time artwork environment identification dev nightly version pill hide none",
+      ),
+    ],
   },
   {
     id: "interface-font",
@@ -1299,6 +1308,8 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Scheduled tasks"),
     to: "/settings/scheduled-tasks",
   },
+  ...FORK_BOTS_SETTINGS_SEARCH_ITEMS, // fork: bots
+  ...FORK_TEXT_GENERATION_SETTINGS_SEARCH_ITEMS, // fork: text-generation-fallbacks
   {
     id: "mcp-servers",
     title: msg("MCP servers"),
@@ -1755,6 +1766,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/access": "connections",
   "/settings/secrets": null,
   "/settings/scheduled-tasks": null,
+  "/settings/bots": null, // fork: bots
   "/settings/tools": null,
   "/settings/maintenance": null,
   "/settings/labs": null,

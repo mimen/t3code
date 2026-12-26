@@ -1254,6 +1254,10 @@ public final class T3ComposerEditorView: ExpoView, UITextViewDelegate, UITextDro
   }
 
   private func iconImage(for uri: String) -> UIImage? {
+    // fork: bots. Each bot carries a system symbol, not an image attachment.
+    if uri.hasPrefix("fork-symbol:") {
+      return UIImage(systemName: String(uri.dropFirst("fork-symbol:".count)))
+    }
     if let image = iconImages[uri] {
       return image
     }

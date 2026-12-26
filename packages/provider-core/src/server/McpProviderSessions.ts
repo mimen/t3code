@@ -113,6 +113,11 @@ export class McpProviderSessions extends Context.Service<
       input: PageInput,
       reported?: HtmlRenderReference,
     ) => Effect.Effect<HtmlRenderReference | undefined>;
+    // fork: inbox. Reads a page without consuming it.
+    readonly findHtmlRender: (
+      threadId: ThreadId,
+      attachmentId: string,
+    ) => Effect.Effect<HtmlRenderReference | undefined>;
     readonly toolResultEpoch: (threadId: ThreadId) => Effect.Effect<number>;
     readonly recordToolResult: (
       threadId: ThreadId,
@@ -423,6 +428,19 @@ const make = Effect.gen(function* () {
               : new Map(current.htmlRenders).set(threadId, rest);
           return [kept[index]!.reference, { ...current, htmlRenders }];
         });
+      },
+    ),
+    // fork: inbox
+    findHtmlRender: Effect.fn("McpProviderSessions.findHtmlRender")(
+      function (threadId, attachmentId) {
+        return Ref.get(store).pipe(
+          Effect.map(
+            (current) =>
+              current.htmlRenders
+                .get(threadId)
+                ?.find((page) => page.reference.attachmentId === attachmentId)?.reference,
+          ),
+        );
       },
     ),
     toolResultEpoch: Effect.fn("McpProviderSessions.toolResultEpoch")(function (threadId) {

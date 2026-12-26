@@ -358,6 +358,7 @@ it.effect("controls and replies read only their exact durable targets", () =>
         checkCompatible: () => Effect.void,
         open: () => Effect.die("Unexpected open in ProjectionControlReads"),
         get: () => Effect.succeedSome(controlSession),
+        ownsMcpCredential: () => Effect.succeed(false), // fork: inbox
         isLive: () => Effect.succeed(true),
         close: () => Effect.void,
         closeInstance: () => Effect.void,

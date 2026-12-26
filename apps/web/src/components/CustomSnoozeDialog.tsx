@@ -2,6 +2,7 @@ import { useId, useRef, useState } from "react";
 import { T, useGT } from "gt-react";
 import { useNavigate } from "@tanstack/react-router";
 import { finishCustomSnooze } from "./customSnoozeDialogStore";
+import { ForkSnoozeField, type ForkSnoozeFieldHandle } from "./ForkSnoozeField"; // fork: natural-snooze
 import {
   localSnoozeDate,
   localSnoozeTime,
@@ -58,6 +59,8 @@ export function CustomSnoozeDialog() {
   const [amount, setAmount] = useState("2");
   const [unit, setUnit] = useState<"minutes" | "hours" | "days">("hours");
   const [error, setError] = useState<string | null>(null);
+  const [naturalText, setNaturalText] = useState(""); // fork: natural-snooze
+  const naturalFieldRef = useRef<ForkSnoozeFieldHandle | null>(null); // fork: natural-snooze
   const amountInputRef = useRef<HTMLInputElement>(null);
   // Base UI reports no number for text it can't parse, so remember what was typed since the last one.
   const unparsedAmounts = useRef(new Set<string>());
@@ -75,6 +78,11 @@ export function CustomSnoozeDialog() {
           className="flex min-h-0 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
+            // fork: natural-snooze
+            if (naturalText.trim()) {
+              naturalFieldRef.current?.commit();
+              return;
+            }
             const unparsed = unparsedAmounts.current.has(amountInputRef.current?.value ?? "");
             // Base UI redisplays the stored amount after blur, so drop it or a second submit reuses it.
             if (unparsed) setAmount("");
@@ -100,6 +108,17 @@ export function CustomSnoozeDialog() {
           </DialogHeader>
           <DialogPanel>
             <div className="flex flex-col gap-4">
+              {/* fork: natural-snooze */}
+              <ForkSnoozeField
+                variant="dialog"
+                autoFocus
+                handleRef={naturalFieldRef}
+                onTextChange={(nextText) => {
+                  setNaturalText(nextText);
+                  setError(null);
+                }}
+                onSnooze={(snoozedUntil) => finishCustomSnooze({ snoozedUntil })}
+              />
               <ToggleGroup
                 aria-label={gt`Schedule type`}
                 className="w-full *:flex-1"
@@ -107,6 +126,8 @@ export function CustomSnoozeDialog() {
                 onValueChange={(next) => {
                   const value = next[0];
                   if (value === "date" || value === "duration") setMode(value);
+                  naturalFieldRef.current?.clear();
+                  setNaturalText("");
                   setError(null);
                 }}
               >
@@ -152,6 +173,8 @@ export function CustomSnoozeDialog() {
                             onSelect={(selected) => {
                               setDate(selected);
                               setCalendarOpen(false);
+                              naturalFieldRef.current?.clear();
+                              setNaturalText("");
                               setError(null);
                             }}
                           />
@@ -169,6 +192,8 @@ export function CustomSnoozeDialog() {
                         value={time}
                         onChange={(event) => {
                           setTime(event.target.value);
+                          naturalFieldRef.current?.clear();
+                          setNaturalText("");
                           setError(null);
                         }}
                       />
@@ -186,6 +211,8 @@ export function CustomSnoozeDialog() {
                       onValueChange={(value) => {
                         unparsedAmounts.current.clear();
                         setAmount(value === null ? "" : String(value));
+                        naturalFieldRef.current?.clear();
+                        setNaturalText("");
                         setError(null);
                       }}
                     >

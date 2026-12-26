@@ -19,8 +19,12 @@ export type FilePreviewItem = FilePreviewMetadata &
     | { readonly environmentId: EnvironmentId; readonly resource: AssetResource }
   );
 
+/** fork: inbox. Offers to choose the picture on screen, which closes the viewer. */
+export type ForkChoosePicture = (picture: FilePreviewItem) => void;
+
 export type FilePreviewSource = FilePreviewItem & {
   readonly gallery?: readonly FilePreviewItem[];
+  readonly forkChoose?: ForkChoosePicture; // fork: inbox
 };
 
 export interface ResolvedFilePreviewDocument extends FilePreviewMetadata {
@@ -52,6 +56,7 @@ export interface FilePreviewModalProps {
 
 /** A platform's viewer for one presentation, once FilePreviewSession has resolved it. */
 export interface FilePreviewViewerProps {
+  readonly forkChoose?: ForkChoosePicture | undefined; // fork: inbox
   readonly source: ResolvedFilePreviewSource;
   readonly onRequestClose: () => void;
   readonly onOpenError?: (error: unknown) => void;

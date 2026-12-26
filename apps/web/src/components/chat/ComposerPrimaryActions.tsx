@@ -31,7 +31,11 @@ import {
   resolveComposerDispatchMode,
 } from "@t3tools/client-runtime/state/composer-dispatch";
 
+import type { ForkTask } from "./forkThreadTask"; // fork: inbox
+import { ForkTaskActions } from "./ForkTaskActions"; // fork: inbox
+
 interface PendingActionState {
+  forkTask?: ForkTask; // fork: inbox
   questionIndex: number;
   isLastQuestion: boolean;
   canAdvance: boolean;
@@ -324,6 +328,30 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         : null}
     </>
   );
+
+  // fork: inbox. Dictation retains its normal finish-and-send action.
+  if (pendingAction?.forkTask && !voiceInputActive) {
+    return (
+      <div className="flex items-center justify-end gap-1.5">
+        {children}
+        <ForkTaskActions
+          reply={pendingAction.forkTask.reply}
+          size="sm-touch"
+          disabled={
+            isSendDisabled ||
+            isEnvironmentUnavailable ||
+            pendingAction.isResponding ||
+            pendingAction.forkTask.blocked ||
+            stopPhase === "landed"
+          }
+          onSubmit={pendingAction.forkTask.onSubmit}
+        />
+        {canInterrupt || stopPhase === "pending" || stopPhase === "timedOut"
+          ? renderStopGenerationButton(true)
+          : null}
+      </div>
+    );
+  }
 
   if (pendingAction) {
     return (

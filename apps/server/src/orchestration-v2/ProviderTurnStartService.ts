@@ -1,3 +1,4 @@
+import { forkLoadUndeliveredNote } from "./forkUndeliveredDelegatedTasks.ts"; // fork: delegates-recover
 import { WORKSPACE_MISSING_ERROR_CODE, missingWorkspaceMessage } from "@t3tools/contracts";
 import {
   classifyCodexManagedError,
@@ -1870,6 +1871,13 @@ export const layer: Layer.Layer<
                 { subagentRunIds: stoppedRunIds },
               )).subagents,
             });
+      const undeliveredDelegatedNote = yield* forkLoadUndeliveredNote(
+        projectionStore,
+        projection,
+        run,
+        providerThread.id,
+        compactionMessageIds(),
+      ); // fork: delegates-recover
       const turnContext = [
         !compactionMessageIds().has(run.userMessageId) &&
         previousTurnInterruptedOnFailure({ run, runs: projection.runs, providerTurns })
@@ -1879,6 +1887,7 @@ export const layer: Layer.Layer<
           ? ""
           : restartCancelledBackgroundWorkNote(restartCancelledWork),
         stoppedTasks.length === 0 ? "" : stoppedDelegatedTasksNote(stoppedTasks),
+        undeliveredDelegatedNote, // fork: delegates-recover
         scheduledContext,
       ]
         .filter((part) => part !== "")
@@ -2116,7 +2125,11 @@ export const layer: Layer.Layer<
           });
           const createdAt = yield* DateTime.now;
           const history = yield* projectionStore.getTurnStartHistory(input.threadId);
-          const boundary = contextBoundaryOrdinal({ runs: projection.runs, turnItems: history });
+          const boundary = contextBoundaryOrdinal({
+            thread: projection.thread, // fork: bots
+            runs: projection.runs,
+            turnItems: history,
+          });
           const from = Math.max(1, boundary);
           // One kept-run predicate feeds both the stored range and the item filter below, so
           // coverage cannot claim a run the filter excludes. Seeding at `from` preserves

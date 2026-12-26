@@ -930,6 +930,54 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         assert.isTrue(Option.isSome(settled) && failedOnDeadline(settled.value));
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
+
+  it.effect.each(["turn/steer", "thread/compact/start"] as const)(
+    "fails %s when the shared app-server never answers (F2)",
+    (hungMethod) =>
+      Effect.gen(function* () {
+        const sent = yield* Deferred.make<void>();
+        const { thread, harness } = yield* openCodexHarness({
+          scenario: `unanswered-${hungMethod}`,
+          client: {
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === hungMethod) {
+                return Deferred.succeed(sent, undefined).pipe(Effect.andThen(Effect.never));
+              }
+              return fallback();
+            },
+          },
+        });
+        if (hungMethod === "turn/steer") {
+          const turn = yield* thread.startTurn("Work.");
+          yield* turn.awaitStarted();
+          const outcome = yield* turn
+            .steer("Follow up.")
+            .pipe(
+              Effect.exit,
+              Effect.timeoutOption("5 minutes"),
+              Effect.forkChild({ startImmediately: true }),
+            );
+          yield* Deferred.await(sent);
+          yield* TestClock.adjust("5 minutes");
+          const settled = yield* Fiber.join(outcome);
+          assert.isTrue(Option.isSome(settled) && failedOnDeadline(settled.value));
+          assert.isTrue(Exit.isFailure(yield* harness.awaitStreamExit()));
+        } else {
+          const outcome = yield* thread
+            .compact()
+            .pipe(
+              Effect.exit,
+              Effect.timeoutOption("5 minutes"),
+              Effect.forkChild({ startImmediately: true }),
+            );
+          yield* Deferred.await(sent);
+          yield* TestClock.adjust("5 minutes");
+          const settled = yield* Fiber.join(outcome);
+          assert.isTrue(Option.isSome(settled) && failedOnDeadline(settled.value));
+          assert.isTrue(Exit.isFailure(yield* harness.awaitStreamExit()));
+        }
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
 });
 
 describe("CodexAdapter model, approvals, MCP & steering", () => {
@@ -1440,10 +1488,81 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         })),
         [
           { messageId: steerMessageId, status: "pending", runId: turn.runId },
-          ...(scenario.rejected || scenario.recorded
+          // fork: live-turn-guard -- rejected steers remain pending until orchestration rescues them.
+          ...(scenario.recorded
             ? [{ messageId: steerMessageId, status: "completed", runId: turn.runId }]
             : []),
         ],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "leaves a rejected user steer pending so orchestration can recover it on a failed turn (F1)",
+    () =>
+      Effect.gen(function* () {
+        const steerMessageId = MessageId.make("msg-rejected-user-steer-f1");
+        const release = yield* Deferred.make<void>();
+        const { thread, harness } = yield* openCodexHarness({
+          scenario: "rejected-user-steer-f1",
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Deferred.await(release).pipe(
+                Effect.andThen(
+                  controller.completeTurn({
+                    threadId,
+                    turnId,
+                    status: "failed",
+                    error: {
+                      message: "rate limit",
+                      codexErrorInfo: null,
+                      additionalDetails: null,
+                    },
+                  }),
+                ),
+              ),
+            onRequest: (method, _params, _ctrl, fallback) => {
+              if (method === "turn/steer") {
+                return Effect.fail(codexRpcError(method, -32600, "no active turn to steer"));
+              }
+              return fallback();
+            },
+          },
+        });
+        const turn = yield* thread.startTurn("Work.");
+        yield* turn.awaitStarted();
+        const steered = yield* turn
+          .steer("Important follow up.", { messageId: steerMessageId })
+          .pipe(Effect.exit);
+        assert.isTrue(Exit.isFailure(steered));
+        yield* Deferred.succeed(release, undefined);
+        assert.equal((yield* turn.awaitTerminal()).status, "failed");
+        assert.deepEqual(
+          harness.eventsOf("steer.updated").map((event) => ({
+            messageId: event.messageId,
+            status: event.status,
+          })),
+          [{ messageId: steerMessageId, status: "pending" }],
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  // fork: questions-button
+  it.effect.each([
+    { prompt: "/q", expected: "$q" },
+    { prompt: "/squeeze", expected: "$squeeze" },
+    { prompt: "/here", expected: "/here" },
+    { prompt: "Explain /q and /squeeze", expected: "Explain /q and /squeeze" },
+  ])("sends $prompt to Codex as $expected", ({ prompt, expected }) =>
+    Effect.gen(function* () {
+      const { thread, controller } = yield* openCodexHarness();
+      const turn = yield* thread.startTurn(prompt);
+      yield* turn.awaitTerminal();
+      const start = controller.requests().find((request) => request.method === "turn/start");
+      const params = start?.params as { readonly input: ReadonlyArray<{ readonly text?: string }> };
+      assert.include(
+        params.input.map((item) => item.text),
+        expected,
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
@@ -1748,7 +1867,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         url: "http://127.0.0.1:43123/mcp",
         tool_timeout_sec: 3_900,
         http_headers: { Authorization: "Bearer secret-codex-token" },
-        disabled_tools: ["t3_thread_wait", "delegate_task"],
+        disabled_tools: ["t3_thread_wait", "delegate_task", "t3_ask_user"], // fork: inbox
       });
       assert.deepEqual(config["mcp_servers.t3-code-direct"], {
         url: "http://127.0.0.1:43123/mcp",
@@ -1757,7 +1876,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           Authorization: "Bearer secret-codex-token",
           "t3-direct-tools": "1",
         },
-        enabled_tools: ["t3_thread_wait", "delegate_task"],
+        enabled_tools: ["t3_thread_wait", "delegate_task", "t3_ask_user"], // fork: inbox
         omit_tools_from: ["code_mode", "deferred"],
       });
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),

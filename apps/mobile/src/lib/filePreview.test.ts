@@ -206,6 +206,17 @@ vi.mock("../state/entities", () => ({
 }));
 vi.mock("../state/peerLinks", () => ({ useLinkedEnvironments: () => new Map() }));
 vi.mock("../features/threads/useOpenThreadLink", () => ({ useOpenThreadLink: () => vi.fn() }));
+// fork: inbox
+vi.mock("../features/threads/ForkQuestionCard", () => ({
+  ForkQuestionMark: () => null,
+  ForkQuestionRow: ({ children }: { children: unknown }) => children,
+}));
+vi.mock("../features/threads/forkQuestionPlaces", () => ({
+  useForkQuestionPlaces: () => ({
+    passages: { requestByRow: new Map(), rowByRequest: new Map(), explained: new Set() },
+    measure: () => undefined,
+  }),
+}));
 vi.mock("../features/threads/HandoffRequestCard", () => ({ HandoffRequestCard: () => null }));
 vi.mock("../state/use-thread-selection", () => ({
   useThreadSelection: () => ({ selectedThread: null }),
@@ -343,6 +354,7 @@ vi.mock("./uuid", () => ({}));
 vi.mock("../features/threads/thread-context-divider", () => ({}));
 vi.mock("../features/threads/thread-handoff-row", () => ({ ThreadModelSwitchDivider: () => null }));
 vi.mock("../features/threads/ThreadGuestShareBar", () => ({ useThreadGuestShare: () => null }));
+vi.mock("../features/threads/CommaDraftCard", () => ({})); // fork: inbox
 vi.mock("../features/threads/SecretRequestCard", () => ({}));
 vi.mock("../features/threads/LinkRequestCard", () => ({ LinkRequestCard: () => null }));
 vi.mock("../features/threads/worktree-setup-card", () => ({}));

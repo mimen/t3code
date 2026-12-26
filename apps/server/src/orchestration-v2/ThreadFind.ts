@@ -1,3 +1,5 @@
+import { forkInboxAnswerVisibleOnCard } from "@t3tools/contracts/forkInbox"; // fork: inbox
+import { forkInboxDocument } from "./ForkThreadFind.ts"; // fork: inbox
 import {
   OrchestrationV2TurnItemJson,
   type OrchestrationV2ProjectedTurnItem,
@@ -496,6 +498,12 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
         const { cwd, sequence, cacheKey, documentKey, sourceThreadIds } = data;
         const payloads = data.payloads ?? [];
         const toolPayloads = data.toolPayloads ?? [];
+        // fork: inbox. A card's context is Markdown, read the way a message is.
+        const parseInbox = (item: OrchestrationV2TurnItem, text: string) =>
+          Effect.map(windowsDrivePaths, (drives) => {
+            const key = textKey(item, data.cwd, input.skills ?? [], input.theme);
+            return parseText(new TextKey({ ...key, text }), drives, homeDirectory);
+          });
         const decode = (row: FindPayload) =>
           decodeItem(row.payload).pipe(
             Effect.map((item) => ({ ...row, item })),
@@ -526,13 +534,21 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           data.rendered ??
           payloads.filter(
             (row) =>
-              row.type !== "user_input_request" &&
-              !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
+              (row.type !== "user_input_request" || row.entryId.startsWith("item:fork:inbox:")) && // fork: inbox
+              !(
+                row.type === "user_message" &&
+                forkInboxAnswerVisibleOnCard(foldedAnswerRunIds, row.entryId, row.runId)
+              ),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {
           const cached = documents.get(row.position);
           if (cached) return cached;
+          // fork: inbox. A decision card is found by everything it shows.
+          if (!("segments" in row) && row.type === "user_input_request") {
+            const decoded = yield* decode(row);
+            row = (yield* forkInboxDocument(decoded, documentFor(decoded, 0), parseInbox)) ?? row;
+          }
           let rendered: RenderedDocument;
           if ("segments" in row) {
             rendered = row;

@@ -1,3 +1,4 @@
+import { forkShownProject } from "@t3tools/client-runtime/thread-row-layout"; // fork: no-project-label
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentMachineKind } from "@t3tools/contracts";
@@ -131,6 +132,7 @@ export function PendingTaskRow(props: {
       environmentId: task.environmentId,
       projectId: task.projectId,
     }),
+    (found) => forkShownProject(found), // fork: no-project-label
   );
   const failed = task.failure !== undefined;
   const menu: MenuEntry[] = [

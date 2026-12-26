@@ -1,3 +1,4 @@
+import { ForkComposerBotMark } from "../home/ForkBotIcon.tsx"; // fork: bots
 import { useAtomValue } from "@effect/atom-react";
 import {
   type ComposerEnvironmentCandidate,
@@ -119,6 +120,13 @@ type CommandItem =
     }
   | {
       readonly id: string;
+      readonly type: "command";
+      readonly command: "settle"; // fork: settle-command
+      readonly label: string;
+      readonly description: string;
+    }
+  | {
+      readonly id: string;
       readonly type: "provider-slash-command";
       readonly command: ServerProviderSlashCommand;
       readonly label: string;
@@ -150,6 +158,7 @@ type CommandItem =
       readonly id: string;
       readonly type: "thread";
       readonly thread: ScopedThreadRef;
+      readonly botId?: string; // fork: bots
       readonly label: string;
       readonly description: string;
     }
@@ -298,6 +307,12 @@ function slashItems(input: {
   if (input.atPromptStart && input.local.offersFreshSession) {
     local("clear", resolve(msg("Start a fresh session")));
   }
+  // fork: settle-command
+  if (input.atPromptStart && input.local.settleThread && "settle".includes(query)) {
+    const description = resolve(msg("Settle this thread"));
+    const command = "settle" as const;
+    items.push({ id: "cmd:settle", type: "command", command, label: "/settle", description });
+  }
   if (input.atPromptStart && input.provider) {
     const commands = getProviderSlashCommandsForSlashMenu(
       resolveProviderSlashCommandsForCwd(input.provider, input.cwd),
@@ -307,6 +322,7 @@ function slashItems(input: {
     for (const command of commands) {
       if (!command.name.toLowerCase().includes(query)) continue;
       if (command.name === "clear" && input.local.offersFreshSession) continue;
+      if (command.name === "settle" && input.local.settleThread) continue;
       // Opens the Usage tab; sent as text, the provider would not know it.
       if (command.name === USAGE_LIMITS_COMMAND.name) {
         if (input.local.offersUsageLimits) local("usage", command.description ?? "");
@@ -585,6 +601,8 @@ function ItemIcon(props: { readonly item: CommandItem; readonly theme: Theme }) 
     const status = pullRequestStatus(item.pullRequest);
     return <Icon name={status.icon} size={14} color={toneColor(theme, status.tone)} />;
   }
+  if (item.type === "thread" && item.botId)
+    return <ForkComposerBotMark environmentId={item.thread.environmentId} botId={item.botId} />;
   if (item.type === "thread") return <Icon name="text.bubble" size={14} color={theme.iconSubtle} />;
   if (item.type === "environment") {
     return <Icon name={MACHINE_SYMBOLS[item.machine]} size={14} color={theme.iconSubtle} />;
@@ -885,6 +903,7 @@ function MenuPopover(props: {
     if (item.type === "command" && item.command === "clear") {
       setFreshSessionPending(props.draftKey, true);
     }
+    if (item.type === "command" && item.command === "settle") props.local.settleThread?.();
     if (item.type === "command" && item.command === "usage") openAppLink({ kind: "usage" });
   };
   return (

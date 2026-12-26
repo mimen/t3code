@@ -2,6 +2,7 @@ import { type ImageViewerItem, T3UIKit } from "app-t3uikit";
 import * as Base64 from "effect/encoding/Base64";
 import { msg } from "gt-i18n";
 import { Platform } from "nitro-ui-core";
+import type { ViewRef } from "nitro-ui-renderer";
 
 import { m } from "../i18n/messages.ts";
 import { copyText as copyPlatformText, t3Platform } from "../platform/native.ts";
@@ -16,6 +17,18 @@ export function dismissKeyboard(): void {
 export function isListScrolling(): boolean {
   native ??= new T3UIKit();
   return native.isListScrolling();
+}
+
+/** fork: inbox. See T3UIKit.setContentBackSwipe. */
+export function setContentBackSwipe(view: ViewRef, enabled: boolean): void {
+  native ??= new T3UIKit();
+  native.setContentBackSwipe(view, enabled);
+}
+
+/** fork: inbox. Whether the user asked the system for less motion. */
+export function prefersReducedMotion(): boolean {
+  native ??= new T3UIKit();
+  return native.prefersReducedMotion();
 }
 
 export function waitForScrollIdle(): Promise<void> {

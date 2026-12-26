@@ -84,6 +84,7 @@ import {
   neverStarted,
 } from "./RestartBackgroundNote.ts";
 import { contextBoundaryOrdinal } from "./contextBoundary.ts";
+import { withVerifiedSender } from "../auth/messageSender.ts"; // fork: device-sender
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
@@ -95,12 +96,15 @@ export type ThreadManagementSendMode = "auto" | "queue" | "steer" | "restart";
 export interface ThreadManagementProvenance {
   readonly createdBy: OrchestrationV2Actor;
   readonly creationSource: OrchestrationV2CreationSource;
+  readonly sender?: import("@t3tools/contracts/forkMessageSender").OrchestrationV2MessageSender; // fork: device-sender
 }
 
 export function withCreationProvenance(
   command: OrchestrationV2Command,
-  provenance: ThreadManagementProvenance,
+  { sender, ...provenance }: ThreadManagementProvenance,
 ): OrchestrationV2Command {
+  // fork: device-sender. A client cannot claim which device it is.
+  if (command.type === "message.dispatch") command = withVerifiedSender(command, sender);
   switch (command.type) {
     case "thread.create": {
       // Only the server stamps a link's origin or folds in a first message, so a client cannot.
@@ -1538,6 +1542,11 @@ const make = Effect.gen(function* () {
   )(function* (input) {
     const requestedAt = yield* DateTime.now;
     const requestedSequence = yield* orchestrator.getThreadEventSequence(input.threadId);
+    const pendingAtRequest = new Set( // fork: live-turn-guard
+      (yield* getProjectThreadRecords(input, ["runs"])).runs
+        .filter((c) => c.id !== input.runId && !isTerminalRunStatus(c.status))
+        .map((c) => c.id),
+    );
     const { run } = yield* waitForThread({ ...input, timeoutMs: SETTLE_AFTER_RUN_WAIT_MS });
     if (run?.status !== "completed") return;
     // A message steered into this run and read after the request supersedes it.
@@ -1586,7 +1595,13 @@ const make = Effect.gen(function* () {
         )
       )
         return true;
-      const later = records.runs.filter((candidate) => candidate.ordinal > run.ordinal);
+      const later = records.runs.filter(
+        // fork: live-turn-guard
+        (candidate) =>
+          candidate.ordinal > run.ordinal ||
+          (candidate.id !== run.id &&
+            (!isTerminalRunStatus(candidate.status) || pendingAtRequest.has(candidate.id))),
+      );
       const cancelledMessageIds = later
         .filter((candidate) => candidate.status === "cancelled")
         .map((candidate) => candidate.userMessageId);
@@ -1607,7 +1622,7 @@ const make = Effect.gen(function* () {
       );
       if (following.length > 0) {
         const { messages } = yield* getProjectThreadRecords(input, ["messages"], {
-          messageRunIds: following.map((candidate) => candidate.id),
+          messageIds: following.map((candidate) => candidate.userMessageId), // fork: live-turn-guard
           messageRoles: ["user"],
         });
         const automaticMessageIds = new Set(

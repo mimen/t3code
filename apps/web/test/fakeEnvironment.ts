@@ -256,6 +256,8 @@ export interface FakeThread {
   readonly runs: ReadonlyArray<OrchestrationV2Run>;
   readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
   readonly runtimeRequests?: OrchestrationV2ThreadProjection["runtimeRequests"];
+  /** fork: bots. Anything else the server says about the thread, such as its bot or its pin. */
+  readonly forkShell?: Partial<OrchestrationV2ThreadShell>;
 }
 
 /** A thread of `turns` user prompts, each answered in markdown with a list and inline code. */
@@ -332,6 +334,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     lastVisitedAt: AT,
     deletedAt: null,
     ...(thread.woke ? { snoozedAt: AT, snoozedUntil: WOKE_AT } : {}),
+    ...thread.forkShell, // fork: bots
   };
 }
 
@@ -667,6 +670,20 @@ export function installFakeEnvironment(
       publishSnapshots();
     },
   };
+}
+
+/** fork: inbox. Serves `thread` in place of the installed one with its id, as a server update would. */
+export function updateFakeThread(thread: FakeThread): void {
+  threads = threads.map((current) => (current.id === thread.id ? thread : current));
+  sequence += 1;
+  const subscriber = threadSubscribers.get(thread.id);
+  if (subscriber)
+    Effect.runSync(
+      Queue.offerAll(subscriber, [
+        { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
+        { kind: "synchronized" },
+      ]),
+    );
 }
 
 /** Answers the oldest unanswered command with the server's rejection. */

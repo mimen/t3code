@@ -1,3 +1,8 @@
+import IconDroplet from "@tabler/icons-react-native/IconDroplet"; // fork: questions-button
+import { FORK_INBOX_SYMBOLS } from "./forkInboxSymbols"; // fork: inbox
+import IconSquareCheck from "@tabler/icons-react-native/IconSquareCheck"; // fork: inbox
+import IconCornerDownRight from "@tabler/icons-react-native/IconCornerDownRight"; // fork: inbox
+import IconInbox from "@tabler/icons-react-native/IconInbox"; // fork: inbox
 import type { Icon } from "@tabler/icons-react-native/types";
 /* Package-root imports eagerly register the entire Tabler icon set in Metro. */
 import IconAdjustmentsHorizontal from "@tabler/icons-react-native/IconAdjustmentsHorizontal";
@@ -174,6 +179,7 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   "arrow.clockwise": IconRefresh,
   "arrow.triangle.2.circlepath": IconRefresh,
   "arrow.down": IconArrowDown,
+  drop: IconDroplet, // fork: questions-button
   "arrow.down.circle": IconArrowDownCircle,
   "arrow.right.circle": IconArrowRightCircle,
   "arrow.triangle.branch": IconGitBranch,
@@ -199,6 +205,12 @@ const ANDROID_ICON_BY_SF_SYMBOL = {
   camera: IconCamera,
   car: IconCar,
   "chart.bar.xaxis": IconChartBar,
+  // fork: inbox
+  ...FORK_INBOX_SYMBOLS,
+  "checkmark.square": IconSquareCheck,
+  "arrow.turn.down.right": IconCornerDownRight,
+  tray: IconInbox,
+  envelope: IconMail,
   checkmark: IconCheck,
   "checkmark.circle": IconCircleCheck,
   "checkmark.circle.fill": IconCircleCheckFilled,

@@ -1796,8 +1796,9 @@ describe("MessagesTimeline attachments", () => {
       });
       expect(screen.button("Pause recording.webm")).toHaveProperty("disabled", false);
       expect(screen.text()).toContain("0:03");
-      const progress = screen.container.querySelector<HTMLElement>("span[aria-hidden]")!;
-      expect(progress.style.width).toBe("0%");
+      // fork: audio-seek replaces the fill with a scrubber once duration is known.
+      const seek = () => screen.container.querySelector<HTMLInputElement>('input[type="range"]');
+      expect(seek()).toBeNull();
       await act(() => {
         duration.mockReturnValue(10);
         audio.dispatchEvent(new Event("durationchange"));
@@ -1807,13 +1808,15 @@ describe("MessagesTimeline attachments", () => {
         getComputedStyle(screen.container.querySelector("audio")!.previousElementSibling!)
           .direction,
       ).toBe("ltr");
-      expect(progress.style.width).toBe("30%");
+      expect(seek()?.valueAsNumber).toBe(3);
+      expect(seek()?.max).toBe("10");
+      expect(seek()?.style.getPropertyValue("--seek-track")).toContain("30%");
       await act(() => {
         duration.mockReturnValue(NaN);
         audio.dispatchEvent(new Event("durationchange"));
       });
       expect(screen.text()).not.toContain("/");
-      expect(progress.style.width).toBe("0%");
+      expect(seek()).toBeNull();
       expect(screen.button("Pause recording.webm")).toHaveProperty("disabled", false);
       await screen.rerender(preview(true));
       expect(screen.text()).toContain("Unavailable");

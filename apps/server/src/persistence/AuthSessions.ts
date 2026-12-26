@@ -20,6 +20,7 @@ import {
   type PersistenceErrorCorrelation,
   PersistenceSqlError,
 } from "./Errors.ts";
+import { forkRevokeOtherSessions } from "./forkAuthSessions.ts"; // fork: live-turn-guard
 
 export const AuthSessionClientMetadataRecord = Schema.Struct({
   label: Schema.NullOr(Schema.String),
@@ -406,13 +407,7 @@ export const make = Effect.gen(function* () {
     Request: RevokeOtherAuthSessionsInput,
     Result: Schema.Struct({ sessionId: AuthSessionId }),
     execute: ({ currentSessionId, revokedAt }) =>
-      sql`
-        UPDATE auth_sessions
-        SET revoked_at = ${revokedAt}
-        WHERE session_id <> ${currentSessionId}
-          AND revoked_at IS NULL
-        RETURNING session_id AS "sessionId"
-      `,
+      forkRevokeOtherSessions(sql, currentSessionId, revokedAt), // fork: live-turn-guard
   });
 
   const create: AuthSessionRepository["Service"]["create"] = (input) =>

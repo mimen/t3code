@@ -1,3 +1,4 @@
+// fork: branding
 import { HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import {
   containerBackground,
@@ -95,7 +96,7 @@ export function AgentActivityWidget(
   const summaryTint = rows[0] ? phaseTint(rows[0].phase) : secondaryForeground;
   const emptyMessage = loaded
     ? (props.subtitle ?? text?.noActiveAgents ?? "No active agents")
-    : "Open T3 Code to load agent activity";
+    : "Open SproutCode to load agent activity";
 
   // Widget taps open the containing app, and every build accepts the prod
   // scheme as a link prefix, so dev and preview builds route this too.
@@ -114,9 +115,7 @@ export function AgentActivityWidget(
   // The template image ignores frame/foregroundStyle applied to itself; size
   // and tint it through a container the resizable image fills.
   const renderLogo = (height: number) => (
-    <HStack
-      modifiers={[frame({ width: height * 1.5, height }), foregroundStyle(primaryForeground)]}
-    >
+    <HStack modifiers={[frame({ width: height, height }), foregroundStyle(primaryForeground)]}>
       <Image assetName="T3Mark" modifiers={[resizable()]} />
     </HStack>
   );
@@ -181,7 +180,7 @@ export function AgentActivityWidget(
             lineLimit(1),
           ]}
         >
-          {summary || (accessory ? "T3 Code" : "")}
+          {summary || (accessory ? "SproutCode" : "")}
         </Text>
         <Spacer minLength={0} />
       </HStack>

@@ -1529,6 +1529,40 @@ it.layer(layer)("handing a thread's git work to another checkout", (it) => {
     ),
   );
 
+  it.effect("preserves force-added ignored symlinks to directories and broken targets (F5)", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const handoff = yield* HandoffGit.HandoffGit;
+        const { laptop, box, outDir, root } = yield* repos;
+        yield* fileSystem.writeFileString(path.join(laptop, ".gitignore"), "*.ign\n");
+        yield* fileSystem.makeDirectory(path.join(laptop, "realdir"));
+        yield* fileSystem.symlink("realdir", path.join(laptop, "dirlink.ign"));
+        yield* fileSystem.symlink("missing-target", path.join(laptop, "brokenlink.ign"));
+        yield* sh(laptop, ["add", "-f", "dirlink.ign", "brokenlink.ign"]);
+
+        const packed = yield* handoff.pack({ cwd: laptop, handoffId: "force-symlink", outDir });
+        const worktree = path.join(root, "box-force-symlink");
+        yield* handoff.apply({
+          repoRoot: box,
+          worktreePath: worktree,
+          bundlePath: packed.bundlePath,
+          handoffId: "force-symlink",
+          branch: packed.branch,
+          tip: packed.tip,
+          snapshot: packed.snapshot,
+        });
+
+        assert.equal(yield* fileSystem.readLink(path.join(worktree, "dirlink.ign")), "realdir");
+        assert.equal(
+          yield* fileSystem.readLink(path.join(worktree, "brokenlink.ign")),
+          "missing-target",
+        );
+      }),
+    ),
+  );
+
   it.effect("applies a retried move over the ref an interrupted try left behind", () =>
     Effect.scoped(
       Effect.gen(function* () {

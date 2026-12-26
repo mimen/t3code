@@ -418,6 +418,7 @@ const makeServerConfigRpcLayer = (id: string, scopes: ReadonlyArray<AuthEnvironm
       sessionId: AuthSessionId.make(id),
       subject: id,
       method: "browser-session-cookie",
+      client: { deviceType: "unknown" }, // fork: device-sender
       scopes: [...scopes],
     },
     settingsClient: { secretReferences: true },
@@ -1675,6 +1676,7 @@ it.live.each([
             sessionId: AuthSessionId.make("compression-test"),
             subject,
             method: "bearer-access-token",
+            client: { deviceType: "unknown" }, // fork: device-sender
             scopes: [],
           }),
       }),

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- fork: branding -->
 <plist version="1.0">
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
@@ -27,13 +28,13 @@
 		<string>_nitroui._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Allow T3 Code to use your camera to scan pairing QR codes and capture photos and videos to attach.</string>
+	<string>Allow SproutCode to use your camera to scan pairing QR codes and capture photos and videos to attach.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find NitroUI dev servers on your network.</string>
+	<string>Allow SproutCode to find servers on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Allow T3 Code to use your microphone for voice input and video recording.</string>
+	<string>Allow SproutCode to use your microphone for voice input and video recording.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Allow T3 Code to save images and videos to your photo library.</string>
+	<string>Allow SproutCode to save images and videos to your photo library.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

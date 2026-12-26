@@ -12,6 +12,8 @@ import { Atom } from "effect/reactivity";
 
 import { PREVIEW_RECENT_URL_LIMIT } from "./components/preview/previewConstants";
 import { appAtomRegistry } from "./rpc/atomRegistry";
+// fork: live-turn-guard
+import { forkCreatePreviewStateAtomFamily } from "./forkPreviewStateCleanup";
 
 export interface DesktopPreviewOverlay {
   hasWebContents: boolean;
@@ -63,12 +65,13 @@ const emptyPreviewStateAtom = Atom.make<ThreadPreviewState>(EMPTY_THREAD_PREVIEW
   Atom.withLabel("preview:empty-thread"),
 );
 
-export const previewStateAtom = Atom.family((threadKey: string) =>
-  Atom.make<ThreadPreviewState>(EMPTY_THREAD_PREVIEW_STATE).pipe(
-    Atom.keepAlive,
-    Atom.withLabel(`preview:thread:${threadKey}`),
-  ),
+// fork: live-turn-guard
+const previewStateFamily = forkCreatePreviewStateAtomFamily(
+  EMPTY_THREAD_PREVIEW_STATE,
+  () => previewThreadRefsAtom,
+  (threadKey) => syncActivePreviewThread(threadKey, EMPTY_THREAD_PREVIEW_STATE),
 );
+export const previewStateAtom = previewStateFamily.family; // fork: live-turn-guard
 
 // Only Electron needs this cross-thread index; separate it to avoid unrelated preview subscriptions.
 interface ActivePreviewThreadIndex {
@@ -571,15 +574,16 @@ export function isPreviewSupportedInRuntime(): boolean {
 
 /** Releases desktop-host pages as well as local session state. */
 export function clearThreadPreviewState(ref: ScopedThreadRef): void {
-  updateThreadPreviewState(ref, (current) =>
-    Object.keys(current.sessions).length === 0 ? current : EMPTY_THREAD_PREVIEW_STATE,
-  );
+  previewStateFamily.clearThread(ref); // fork: live-turn-guard
 }
+
+export const evictIdleThreadPreviewState = previewStateFamily.evictIdle; // fork: live-turn-guard
 
 export function resetPreviewStateForTests(): void {
   for (const threadKey of appAtomRegistry.get(previewThreadRefsAtom).keys()) {
     appAtomRegistry.set(previewStateAtom(threadKey), EMPTY_THREAD_PREVIEW_STATE);
   }
+  previewStateFamily.states.clear(); // fork: live-turn-guard
   appAtomRegistry.set(previewThreadRefsAtom, new Map());
   appAtomRegistry.set(activePreviewThreadKeysAtom, { keys: new Set<string>() });
 }

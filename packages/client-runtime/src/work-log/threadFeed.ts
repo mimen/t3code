@@ -49,6 +49,8 @@ import {
   type T3McpToolLogo,
   type T3McpToolPresentation,
 } from "@t3tools/shared/t3McpToolPresentation";
+import * as Fork from "./forkThreadFeedHooks.ts"; // fork: inbox, comma-drafts
+export * from "./forkThreadFeed.ts"; // fork: inbox, comma-drafts
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
   ChatAttachment,
@@ -100,6 +102,8 @@ export type PendingApproval = ThreadPendingApproval;
 export type PendingUserInput = ThreadPendingUserInput;
 
 export interface ThreadFeedActivity {
+  readonly forkWorkSourceId?: string; // fork: inbox
+  readonly forkLink?: ReturnType<typeof Fork.forkInboxLink>; // fork: inbox
   readonly id: string;
   readonly createdAt: string;
   readonly runId: RunId | null;
@@ -548,6 +552,7 @@ function itemIsProminent(item: OrchestrationV2TurnItem): boolean {
     item.type === "thread_created" ||
     item.type === "system_notice" ||
     item.type === "proposed_plan" ||
+    Fork.isForkProminentItem(item) || // fork: inbox, comma-drafts
     item.type === "secret_request" ||
     item.type === "feedback_request" ||
     item.type === "handoff_request" ||
@@ -677,6 +682,8 @@ function itemIcon(item: OrchestrationV2TurnItem): ThreadFeedActivity["icon"] {
       return "message";
     case "handoff_request":
       return "computer";
+    case "comma_draft": // fork: comma-drafts
+      return "message";
     case "link_request":
       return "globe";
   }
@@ -760,6 +767,8 @@ function itemSummary(
       return resolve(msg("Feedback for the T3 team"));
     case "handoff_request":
       return resolve(msg("Move this thread"));
+    case "comma_draft": // fork: comma-drafts
+      return resolve(msg`Draft to ${{ name: item.recipientName }}`);
     case "link_request":
       return resolve(msg`Link ${{ target: linkRequestTargetName(item, resolve) }}`);
     case "dynamic_tool": {
@@ -841,6 +850,8 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M): string | null {
       return item.preview.subject;
     case "handoff_request":
       return item.acceptedLabel ?? item.label ?? null;
+    case "comma_draft": // fork: comma-drafts
+      return item.text;
     case "subagent":
       return item.result ?? item.progress ?? item.prompt;
     case "dynamic_tool":
@@ -942,6 +953,9 @@ export function formatItemFullDetail(
   item: OrchestrationV2TurnItem,
   resolve: M = mSource,
 ): string {
+  // fork: inbox. Keep the decision and its revisions in copied history.
+  const decision = Fork.copiedDecision(item, resolve);
+  if (decision) return decision;
   if (item.type === "user_input_request" && item.questionAnswer) {
     return getQuestionAnswerHistory(item.questionAnswer, item.questions, resolve)
       .entries.map(({ question, text, attachments }) =>
@@ -1167,7 +1181,7 @@ function toFeedActivity(
       .join("\n");
   });
   return {
-    id: `${row.visibility}:${row.sourceThreadId}:${row.sourceItemId}`,
+    id: Fork.threadFeedActivityId(row), // fork: inbox
     createdAt,
     runId: item.runId,
     attemptId,
@@ -1413,6 +1427,8 @@ export function threadFeedEntryMatchesSource(
   if (entry.type === "message") return entry.id === sourceId;
   if (entry.type !== "activity-group") return false;
   const item = entry.activities?.[0]?.projectedItem.item;
+  const forkMatch = Fork.matchesSource(entry.activities?.[0], sourceId); // fork: inbox, comma-drafts
+  if (forkMatch !== undefined) return forkMatch;
   return item?.type === "proposed_plan" && item.id === sourceId;
 }
 
@@ -2331,6 +2347,7 @@ export function deriveThreadFeedPresentation(
     if (
       entry.type === "activity-group" &&
       toolCallVisibility !== "showAll" &&
+      entry.activities[0]?.forkWorkSourceId !== revealedMessageId && // fork: inbox
       !(display.hasSubagents && isAgentGroup(entry))
     ) {
       const shown = activityGroupForVisibility(entry, toolCallVisibility);
@@ -2578,6 +2595,7 @@ export function deriveThreadFeedPresentation(
       ) {
         const activities = visibleEntry.activities.filter(
           (activity) =>
+            activity.forkWorkSourceId === revealedMessageId || // fork: inbox
             !workEntryHiddenByToolCallVisibility(activity.workEntry, toolCallVisibility),
         );
         visibleEntry =
@@ -3150,6 +3168,7 @@ interface ThreadFeedBuild {
   readonly locale: string | undefined;
   readonly attempts: ReadonlyArray<OrchestrationV2RunAttempt> | undefined;
   readonly nodes: ReadonlyArray<OrchestrationV2ExecutionNode> | undefined;
+  readonly inboxPeers: ReturnType<typeof Fork.forkInboxPeers>; // fork: inbox
   readonly foldedAnswerRunIdByMessageId: ReadonlyMap<string, RunId | null>;
   readonly delegatedChildrenByRun: ReadonlyMap<RunId, ReadonlySet<string>>;
   readonly feed: ReadonlyArray<ThreadFeedEntry>;
@@ -3253,6 +3272,7 @@ export function buildThreadFeed(
       delegatedChildrenByRun.set(item.runId, children);
     }
   }
+  const inboxPeers = Fork.forkInboxPeers(foldedAnswerRunIdByMessageId.size ? visibleTurnItems : []); // fork: inbox
 
   const cache = options?.cache;
   const previous = cache?.feedBuild ?? null;
@@ -3263,6 +3283,7 @@ export function buildThreadFeed(
     previous.locale === locale &&
     previous.attempts === options?.attempts &&
     previous.nodes === options?.nodes &&
+    mapsEqual(previous.inboxPeers, inboxPeers) && // fork: inbox
     mapsEqual(previous.foldedAnswerRunIdByMessageId, foldedAnswerRunIdByMessageId) &&
     setMapsEqual(previous.delegatedChildrenByRun, delegatedChildrenByRun)
   ) {
@@ -3304,9 +3325,11 @@ export function buildThreadFeed(
       item.status === "pending"
     )
       continue;
+    const peer = inboxPeers.get(row); // fork: inbox
     if (
       item.type === "user_message" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
+      !peer &&
+      Fork.forkInboxAnswerVisibleOnCard(foldedAnswerRunIdByMessageId, item.messageId, item.runId) // fork: inbox
     )
       continue;
     if (
@@ -3319,6 +3342,13 @@ export function buildThreadFeed(
       continue;
     }
     const attemptId = resolveAttemptId(item);
+    // fork: inbox. The peer can page in or out while the source row stays cached.
+    if (peer) {
+      const activity = toFeedActivity(row, attemptId, resolve, locale);
+      entries.push(Fork.peerEntry(activity, row, peer));
+      entryRows.push(index);
+      continue;
+    }
     const cached = projectedEntriesCache.get(row);
     if (cached?.attemptId === attemptId && cached.locale === locale) {
       for (const entry of cached.entries) {
@@ -3509,6 +3539,7 @@ export function buildThreadFeed(
             locale,
             attempts: options?.attempts,
             nodes: options?.nodes,
+            inboxPeers, // fork: inbox
             foldedAnswerRunIdByMessageId,
             delegatedChildrenByRun,
             feed,

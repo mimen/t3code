@@ -14,6 +14,13 @@ export function isScheduledFreshRun(
   return run.freshContext === true && scheduledRunTaskId(run, turnItems) !== undefined;
 }
 
+/** fork: bots. As above, but on a bot thread a scheduled fresh run is the bot's own conversation. */
+const isSideRun = (
+  projection: Pick<OrchestrationV2ThreadProjection, "turnItems"> & ForkBotProjection,
+  run: OrchestrationV2Run,
+) => projection.thread?.botId == null && isScheduledFreshRun(run, projection.turnItems);
+type ForkBotProjection = { readonly thread?: { readonly botId?: string | null | undefined } };
+
 /** The schedule that sent the run's prompt, when one did. */
 export function scheduledRunTaskId(
   run: Pick<OrchestrationV2Run, "id" | "userMessageId">,
@@ -35,7 +42,7 @@ export function scheduledRunTaskId(
 
 /** Ordinal of the latest started fresh-context run. Runs before it never reach a provider again. */
 export function contextBoundaryOrdinal(
-  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems">,
+  projection: Pick<OrchestrationV2ThreadProjection, "runs" | "turnItems"> & ForkBotProjection, // fork: bots
 ): number {
   let boundary = 0;
   for (const run of projection.runs) {
@@ -44,7 +51,7 @@ export function contextBoundaryOrdinal(
       run.status !== "queued" &&
       !cancelledBeforeStart(run) &&
       run.ordinal > boundary &&
-      !isScheduledFreshRun(run, projection.turnItems)
+      !isSideRun(projection, run) // fork: bots
     ) {
       boundary = run.ordinal;
     }

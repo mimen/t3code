@@ -1,3 +1,6 @@
+import { forkBotWaitingLine } from "@t3tools/client-runtime/state/fork-bots-section"; // fork: bots
+import { useForkQuestions } from "../../state/use-fork-questions"; // fork: inbox
+import { useSelectedThreadPendingRequests } from "../../state/use-thread-detail"; // fork: inbox
 import * as Dialog from "../../components/ui/Dialog";
 import { type EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
@@ -689,6 +692,7 @@ function ThreadRouteHeader(
     readonly originLabel: string | null;
   },
 ) {
+  const m = useMessages(); // fork: bots
   const projects = useProjects();
   const projectGroupingSettings = useMobileProjectGroupingSettings();
   const { project, statusLabel, statusAccent, environmentLabel, originLabel, ...headerProps } =
@@ -697,7 +701,9 @@ function ThreadRouteHeader(
     ? resolveProjectDisplayTitle(project, projects, projectGroupingSettings)
     : null;
   const subtitle =
-    statusLabel ?? [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
+    statusLabel ??
+    (props.thread ? forkBotWaitingLine(props.thread, m) : null) ?? // fork: bots
+    [projectTitle, environmentLabel, originLabel].filter(Boolean).join(" · ");
   return (
     <ThreadHeader
       {...headerProps}
@@ -748,7 +754,11 @@ function ThreadRouteContent(
   });
   const gitState = useSelectedThreadGitState();
   const gitActions = useSelectedThreadGitActions();
+  // fork: inbox
   const requests = useSelectedThreadRequests();
+  const forkQuestions = useForkQuestions(selectedThread, useSelectedThreadPendingRequests(), {
+    wakeActions: requests.inboxBar.wakeActions,
+  });
   useThreadStatusAnnouncements({
     threadKey:
       selectedThread === null || isProviderNativeSubagentThread(selectedThread.source)
@@ -760,7 +770,8 @@ function ThreadRouteContent(
         ? (selectedThread?.title ?? null)
         : null,
     approvalRequestId: requests.activePendingApproval?.requestId ?? null,
-    userInputRequestId: requests.activePendingUserInput?.requestId ?? null,
+    userInputRequestId:
+      requests.activePendingUserInput?.requestId ?? forkQuestions.awake[0]?.requestId ?? null, // fork: inbox
     shellRequestId: selectedThread?.source.pendingRuntimeRequest?.id ?? null,
     shellPendingUserInput: selectedThread?.hasPendingUserInput === true,
     working: composer.activeWorkStartedAt !== null || composer.isCompacting,
@@ -1646,6 +1657,7 @@ function ThreadRouteContent(
         activePendingApproval={requests.activePendingApproval}
         activePendingApprovals={requests.activePendingApprovals}
         respondingApprovalId={requests.respondingApprovalId}
+        forkQuestions={forkQuestions} // fork: inbox
         activePendingUserInput={requests.activePendingUserInput}
         activePendingUserInputDrafts={requests.activePendingUserInputDrafts}
         activePendingUserInputAnswers={requests.activePendingUserInputAnswers}

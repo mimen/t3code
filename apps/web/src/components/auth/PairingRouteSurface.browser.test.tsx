@@ -3,16 +3,18 @@ import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
 
-const state = vi.hoisted(() => ({ connect: vi.fn() }));
+import { testPairingHash } from "./forkPairingHash.testkit"; // fork: pairing-hash
+const state = vi.hoisted(() => ({ connect: vi.fn(), submit: vi.fn() })); // fork: pairing-hash
 
 vi.mock("../../connection/onboarding", () => ({ connectPairing: {} }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => state.connect }));
-vi.mock("../../environments/primary", () => ({
-  peekPairingTokenFromUrl: () => null,
-  stripPairingTokenFromUrl: () => undefined,
-  submitServerAuthCredential: () => Promise.resolve(),
+vi.mock(import("../../environments/primary"), async (original) => ({
+  ...(await original()),
+  submitServerAuthCredential: state.submit, // fork: pairing-hash
 }));
-vi.mock("../../hostedPairing", () => ({
+testPairingHash(state.submit); // fork: pairing-hash
+vi.mock(import("../../hostedPairing"), async (original) => ({
+  ...(await original()), // fork: pairing-hash
   readHostedPairingRequest: () => ({ host: "backend.example.com", token: "one-time", label: "" }),
 }));
 

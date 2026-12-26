@@ -13,6 +13,7 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
+import { forkOwnLaunchedThreads } from "../../forkThreadOwners.ts"; // fork: bots
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const groupsHidden = Effect.map(
@@ -137,6 +138,8 @@ const handlers = {
         freshSession,
         bindToCurrentThread,
         sendMode,
+        modelSelection, // fork: scheduled-task-model
+        gateScript, // fork: scheduled-task-gate-script
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -151,6 +154,8 @@ const handlers = {
             freshSession,
             bindToCurrentThread,
             sendMode,
+            modelSelection, // fork: scheduled-task-model
+            gateScript, // fork: scheduled-task-gate-script
           });
         }),
     ),
@@ -180,7 +185,9 @@ const handlers = {
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.createThreads(scope, input);
+      const created = yield* service.createThreads(scope, input);
+      yield* forkOwnLaunchedThreads(created.threads.map((thread) => thread.threadId)); // fork: bots
+      return created;
     }),
   ),
   t3_thread_list: McpToolAccess.afterForwarding(

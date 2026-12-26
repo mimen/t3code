@@ -33,6 +33,9 @@ import { AppText as Text, AppTextInput as TextInput } from "../../components/ui/
 import * as Dialog from "../../components/ui/Dialog";
 import { SecretTextInput } from "../../components/ui/SecretTextInput";
 import type { SecretTextInputHandle } from "../../components/ui/SecretTextInput.types";
+import { refreshForkWaiting } from "../../state/fork-inbox"; // fork: inbox
+import type { ThreadId } from "@t3tools/contracts"; // fork: inbox
+import type { ReactElement } from "react"; // fork: inbox
 import { serverEnvironment } from "../../state/server";
 import { useEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -44,21 +47,33 @@ const LOCK_SYMBOL: AppSymbolName = { ios: "lock", android: "lock" };
 const PRIVATE_SYMBOL: AppSymbolName = { ios: "checkmark.shield", android: "lock" };
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 
+/** fork: inbox. A page says why above the card, and moves on once it is answered. */
+export interface ForkSecretPage {
+  readonly header: ReactElement;
+  readonly onAnswered: () => void;
+}
+
 export function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly threadId: ThreadId; // fork: inbox
   readonly iconColor: ColorValue;
+  readonly forkPage?: ForkSecretPage; // fork: inbox
 }) {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;
   if (item.type !== "secret_request") return null;
-  const display = secretRequestDisplay(item, visibility, m);
+  // fork: inbox
+  const local =
+    props.projectedItem.sourceThreadId === props.threadId && item.threadId === props.threadId;
+  const display = secretRequestDisplay(item, local ? visibility : "inherited", m);
   if (display.kind === "pending") {
     return (
       <PendingSecretRequestForm
         environmentId={props.environmentId}
         item={item}
         iconColor={props.iconColor}
+        forkPage={props.forkPage} // fork: inbox
       />
     );
   }
@@ -82,6 +97,7 @@ function PendingSecretRequestForm(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
   readonly iconColor: ColorValue;
+  readonly forkPage?: ForkSecretPage | undefined; // fork: inbox
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -127,6 +143,8 @@ function PendingSecretRequestForm(props: {
       setSubmitting(false);
     });
     if (result._tag === "Success") {
+      refreshForkWaiting(props.environmentId); // fork: inbox
+      props.forkPage?.onAnswered(); // fork: inbox
       setReference("");
       return;
     }
@@ -152,16 +170,18 @@ function PendingSecretRequestForm(props: {
 
   return (
     <View className="mb-3 gap-3 rounded-[20px] border border-border bg-card-alt p-4">
-      <View className="gap-1">
-        <Text className="font-t3-bold text-base text-foreground" numberOfLines={1}>
-          {item.label}
-        </Text>
-        {item.reason.trim() ? (
-          <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
-            {item.reason}
+      {props.forkPage?.header /* fork: inbox */ ?? (
+        <View className="gap-1">
+          <Text className="font-t3-bold text-base text-foreground" numberOfLines={1}>
+            {item.label}
           </Text>
-        ) : null}
-      </View>
+          {item.reason.trim() ? (
+            <Text className="font-sans text-sm leading-5 text-foreground-muted" selectable>
+              {item.reason}
+            </Text>
+          ) : null}
+        </View>
+      )}
       {link !== null ? (
         <View className="gap-1.5">
           <Button

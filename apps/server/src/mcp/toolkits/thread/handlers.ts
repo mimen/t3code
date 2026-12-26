@@ -15,6 +15,7 @@ import * as Schema from "effect/Schema";
 import { modelSelectionCommandType } from "@t3tools/shared/model";
 import { topOfPinnedRunOrderKey } from "@t3tools/shared/pinOrderKey";
 
+import { inboxHandlers, refuseInboxAnswer } from "./forkInbox.ts"; // fork: inbox
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import {
@@ -34,6 +35,9 @@ import * as ScheduledTasks from "../../../scheduledTasks/ScheduledTaskService.ts
 import { queuedRunsInDeliveryOrder } from "../../../orchestration-v2/QueuedRunOrder.ts";
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
+import { forkBotToSet } from "../../../orchestration-v2/ForkBots.ts"; // fork: bots
+import { forkOwnerToSet } from "../../forkThreadOwners.ts"; // fork: bots
+import { forkBotStatusHandler } from "./forkBotStatus.ts"; // fork: bots
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const MARK = /^\p{M}/u;
@@ -238,7 +242,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({
+          ...input,
+          projectId:
+            input.projectId ?? (input.threadId === undefined ? caller?.projectId : undefined), // fork: fleet-search
+        })
         .pipe(Effect.mapError(unavailable));
       return {
         currentThreadId: scope.thread?.threadId ?? null,
@@ -357,7 +365,13 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           const { projection } = yield* readThread(input.threadId, ["runtimeRequests"]);
           return {
             requestIds: projection.runtimeRequests
-              .filter((request) => request.kind === "user_input" && request.status === "pending")
+              .filter(
+                (request) =>
+                  request.kind === "user_input" &&
+                  request.status === "pending" &&
+                  // fork: inbox. Async message-mode Inbox requests never block a run or accept t3_pending_request answers.
+                  request.responseCapability.type === "live",
+              )
               .map((request) => request.id),
           };
         }
@@ -379,6 +393,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           .dispatch({
             type: "runtime-request.respond",
             threadId: projection.thread.id,
+            ...(yield* refuseInboxAnswer(item.questions)), // fork: inbox
             commandId: yield* newCommandId(),
             requestId,
             answers: normalizeAnswerKeys(answers, questionIds),
@@ -390,6 +405,8 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       }),
     ),
   ),
+  ...inboxHandlers, // fork: inbox
+  t3_bot_status: forkBotStatusHandler, // fork: bots
   t3_submit_output: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const { scope, threads } = yield* readCaller();
@@ -528,6 +545,40 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           break;
         case "mark_unread":
           command = { ...common, type: "thread.mark-unread" };
+          break;
+        // fork: bots
+        case "set_bot":
+          command = { ...common, type: "thread.bot.set", botId: yield* forkBotToSet(input) };
+          break;
+        case "clear_bot": // fork: bots
+          command = { ...common, type: "thread.bot.set", botId: null };
+          break;
+        case "set_owner": // fork: bots
+          command = {
+            ...common,
+            type: "thread.owner.set",
+            ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId),
+          };
+          break;
+        case "add_owner": // fork: collab
+          command = {
+            ...common,
+            type: "thread.owner.edit",
+            change: "add",
+            ownerBotThreadId: yield* forkOwnerToSet(input.ownerThreadId),
+          };
+          break;
+        case "remove_owner": // fork: collab
+          // Not checked to be live: a deleted bot must still come off.
+          command = {
+            ...common,
+            type: "thread.owner.edit",
+            change: "remove",
+            ownerBotThreadId: yield* required(input.ownerThreadId, "ownerThreadId"),
+          };
+          break;
+        case "clear_owner": // fork: bots
+          command = { ...common, type: "thread.owner.set", ownerBotThreadId: null };
           break;
         case "pin": {
           // Always send a key, as the client does: the reducer ignores it for a

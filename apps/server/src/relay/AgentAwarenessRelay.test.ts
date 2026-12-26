@@ -31,6 +31,7 @@ import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import { pickerThreads } from "./forkPickerThreads.testkit.ts"; // fork: urgent-picker-push
 import * as EnvironmentKeys from "../cloud/environmentKeys.ts";
 import {
   PUBLISH_AGENT_ACTIVITY_SECRET,
@@ -316,6 +317,15 @@ describe("AgentAwarenessRelay", () => {
           );
         };
         yield* waitOn("request-a", NOW);
+        // fork: urgent-picker-push
+        const guarded = yield* makeTestRelay({ readShell: () => Ref.get(currentShell) }).pipe(
+          Effect.provide(pickerThreads),
+        );
+        yield* guarded.relay.publishThread(THREAD_ID);
+        assert.equal(
+          guarded.publications.some(({ state }) => state !== null),
+          kind === "command",
+        );
         yield* relay.publishThread(THREAD_ID);
         yield* relay.publishThread(THREAD_ID);
         assert.equal(publications.length, 1);

@@ -37,20 +37,16 @@ export function AboutScreen() {
   const navigation = useNavigation<StackNavigationProp<SettingsRoutes>>();
   const presentations = useAtomValue(environmentPresentations.presentationsAtom);
   const m = useMessages();
-  const isAndroid = Platform.OS === "android";
   return (
     <SettingsPage>
       <GroupedSection
         title={m(msg({ context: "settings section about this mobile app" })`App`)}
-        footer={
-          isAndroid
-            ? m(
-                msg`${{ product: "T3 Code" }} for Android, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-            : m(
-                msg`${{ product: "T3 Code" }} for iOS, built on NitroUI. It shares ${{ package: "@t3tools/client-runtime" }} with the other clients.`,
-              )
-        }
+        // fork: branding
+        footer={m(
+          msg(
+            "SproutCode is an unofficial fork of T3 Code. It is not affiliated with or endorsed by T3 Tools, Inc.",
+          ),
+        )}
       >
         <GroupedRow
           icon="info.circle"

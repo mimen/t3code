@@ -10,6 +10,10 @@ The server copies the V1 `state.sqlite` into `statev2.sqlite` only when `statev2
 
 Start the target runtime once before seeding so all migrations have run. Use an isolated base directory. Stop the server before writes to avoid racing application state or an active projection.
 
+<!-- fork: test-harness-provider-safety -->
+
+Before starting an isolated dev server against a copied live `statev2.sqlite`, start the server with `--disable-providers` (or `T3CODE_DISABLE_PROVIDERS=1`) so live providers are hard-blocked (keeping only Replay) and restart continuations are disabled (`--no-restart-continuation` / `T3CODE_NO_RESTART_CONTINUATION=1` disables restart continuations alone). Also disable real providers in `<base-dir>/userdata/settings.json` and delete copied `secrets/` unless the test explicitly needs them. Otherwise the dev server can auto-resume an in-flight thread from the snapshot, run a live agent turn, and commit or push to the real repo.
+
 ## Use the helper
 
 List tables:

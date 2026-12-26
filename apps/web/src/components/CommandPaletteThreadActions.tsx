@@ -81,7 +81,9 @@ export function useCommandPaletteThreadActions(input: {
   const toPaletteItem = (
     item: ContextMenuItem<ThreadActionMenuId>,
   ): CommandPaletteActionItem | CommandPaletteSubmenuItem | null => {
-    if (SKIPPED.has(item.id)) return null;
+    // fork: bots. Search lists submenu children bare, so a bot's name read like a jump to that
+    // bot's thread and instead set the open thread's bot.
+    if (SKIPPED.has(item.id) || item.id === "bot") return null;
     const Icon = item.icon ? ICONS[item.icon] : undefined;
     const shared = {
       value: `thread-action:${item.id}`,

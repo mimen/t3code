@@ -336,7 +336,10 @@ const definitionProblems = (
  */
 export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   engine: Effect.Effect<
-    (definitions: ReadonlyArray<WorkflowDefinition>) => Layer.Layer<Workflows.Workflows, E, R>
+    (
+      definitions: ReadonlyArray<WorkflowDefinition>,
+      options?: { readonly pruneTriggers?: boolean }, // fork: live-turn-guard
+    ) => Layer.Layer<Workflows.Workflows, E, R>
   >,
   where: string,
   kept: Effect.Effect<boolean>,
@@ -414,12 +417,13 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   /** A fresh engine for these definitions in its own scope, or the failure that stopped it. */
   const build = Effect.fn("WorkflowRuntime.build")(function* (
     definitions: ReadonlyArray<WorkflowDefinition>,
+    pruneTriggers = true, // fork: live-turn-guard
   ) {
     const scope = yield* Scope.fork(outer);
     const layerEngine = yield* engine;
     imported = true;
-    const built = yield* Effect.suspend(() =>
-      Layer.buildWithScope(layerEngine(definitions), scope),
+    const built = yield* Effect.suspend(
+      () => Layer.buildWithScope(layerEngine(definitions, { pruneTriggers }), scope), // fork: live-turn-guard
     ).pipe(Effect.provideContext(services), Effect.exit);
     if (Exit.isFailure(built)) yield* Scope.close(scope, Exit.void);
     else engineScope = scope;
@@ -427,7 +431,8 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
   });
 
   const boot = Effect.fn("WorkflowRuntime.boot")(
-    function* (definitions: ReadonlyArray<WorkflowDefinition>) {
+    function* (definitions: ReadonlyArray<WorkflowDefinition>, pruneTriggers = true) {
+      // fork: live-turn-guard
       const next = Deferred.makeUnsafe<Workflows.Workflows["Service"]>();
       ready = next;
       const previous = running;
@@ -438,7 +443,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         yield* Deferred.succeed(next, Workflows.disabled);
         return null;
       }
-      const built = yield* build(definitions);
+      const built = yield* build(definitions, pruneTriggers); // fork: live-turn-guard
       if (Exit.isSuccess(built)) {
         running = definitions;
         yield* Deferred.succeed(next, Context.get(built.value, Workflows.Workflows));
@@ -451,7 +456,7 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         return null;
       }
       // What ran before comes back, so definitions that cannot start take nothing down.
-      const restored = yield* build(previous);
+      const restored = yield* build(previous, false); // fork: live-turn-guard
       if (Exit.isSuccess(restored)) {
         running = previous;
         yield* Deferred.succeed(next, Context.get(restored.value, Workflows.Workflows));
@@ -532,10 +537,14 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
         );
       }
     }
+    let unreadable = false; // fork: live-turn-guard
     for (const name of present) {
       const file = path.join(directory, name);
       const source = yield* fileSystem.readFileString(file).pipe(Effect.option);
-      if (Option.isNone(source)) continue;
+      if (Option.isNone(source)) {
+        unreadable = true; // fork: live-turn-guard
+        continue;
+      }
       if (seen.get(name) === (yield* snapshot(source.value, helpers.get(name) ?? []))) continue;
       changed = true;
       const loaded = yield* load(file, name);
@@ -606,7 +615,11 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
       yield* report;
       return true;
     }
-    const failed = yield* boot(gathered(next).flatMap((file) => file.definitions));
+    const pruneTriggers = !unreadable && broken.size === 0 && held.size === 0; // fork: live-turn-guard
+    const failed = yield* boot(
+      gathered(next).flatMap((file) => file.definitions),
+      pruneTriggers,
+    );
     unstarted = failed !== null;
     // Kept pending until an engine runs them, so a retry still checks them against the runs of
     // the definitions that came back.
@@ -636,9 +649,11 @@ export const make = Effect.fn("WorkflowRuntime.make")(function* <E, R>(
     );
   });
 
-  yield* lock.withPermits(1)(reload());
+  const initialListed = yield* lock.withPermits(1)(reload()); // fork: live-turn-guard
   // No file defines anything yet, though runs kept from before may still be read.
-  if (!(yield* Deferred.isDone(ready))) yield* boot([]);
+  // fork: live-turn-guard
+  if (!(yield* Deferred.isDone(ready)))
+    yield* boot([], initialListed && broken.size === 0 && held.size === 0);
 
   // The folder, not a file: an editor that saves by renaming replaces the file it was watching.
   // Its subfolders too, where shared helpers live, so a helper edit alone reaches the rescan.
@@ -1074,9 +1089,10 @@ export const layer = Layer.effectContext(
       make(
         Effect.map(
           Effect.promise((): Promise<typeof WorkflowEngine> => import("./WorkflowEngine.ts")),
-          (engine) => (definitions) =>
+          (engine) => (definitions, options) =>
+            // fork: live-turn-guard
             engine
-              .layer(definitions)
+              .layer(definitions, undefined, options?.pruneTriggers) // fork: live-turn-guard
               .pipe(Layer.provide(WorkflowAgentThreads.layer), Layer.provide(forge)),
         ),
         where,

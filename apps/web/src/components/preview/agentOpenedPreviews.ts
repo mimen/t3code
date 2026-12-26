@@ -28,6 +28,7 @@ import {
   setActivePreviewTab,
   type ThreadPreviewState,
 } from "../../previewStateStore";
+import { forkPruneUnfollowedPreviewThreads } from "../../forkPreviewStateCleanup"; // fork: live-turn-guard
 import {
   rightPanelHostRef,
   type RightPanelSurface,
@@ -510,6 +511,7 @@ export function startEnvironmentDeviceWatches(deps: {
 export function startAgentOpenedPreviews(): () => void {
   const followed = new Map<string, () => void>();
   const followNewThreads = (refs: ReadonlyMap<string, ScopedThreadRef>) => {
+    forkPruneUnfollowedPreviewThreads(followed, refs); // fork: live-turn-guard
     for (const [threadKey, threadRef] of refs) {
       if (!followed.has(threadKey)) followed.set(threadKey, followThread(threadKey, threadRef));
     }

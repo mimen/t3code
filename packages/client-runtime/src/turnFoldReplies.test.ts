@@ -24,6 +24,17 @@ describe("turnFoldReplies", () => {
       { kind: "assistant", id: "final", text: "Sol round 2 is running." },
     ];
     expect([...selectRetainedTurnFoldAssistantIds(entries)]).toEqual(["context"]);
+    // fork: inbox. An open question keeps it even when the provider calls it commentary.
+    expect([
+      ...selectRetainedTurnFoldAssistantIds([
+        { kind: "assistant", id: "ask", text: "Two ways to go.", phase: "commentary" },
+        { kind: "work", toolName: "mcp__t3-code__t3_ask_user" },
+        { kind: "open-question" },
+        { kind: "open-question" },
+        { kind: "work" },
+        { kind: "assistant", id: "final", text: "Carrying on meanwhile." },
+      ]),
+    ]).toEqual(["ask"]);
   });
 
   describe("a short sign-off after an answer", () => {

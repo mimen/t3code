@@ -1,3 +1,4 @@
+import { forkTerminalSession } from "../../state/forkPreparedAction"; // fork: inbox
 import * as Dialog from "../../components/ui/Dialog";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import {
@@ -497,7 +498,8 @@ function ThreadTerminal(props: {
       }),
   });
   const [terminalSessionDriver] = useState(() =>
-    terminalEnvironment.createSession({
+    forkTerminalSession(terminalEnvironment, {
+      // fork: inbox
       target: {
         environmentId: selectedThread.environmentId,
         threadId: selectedThread.id,

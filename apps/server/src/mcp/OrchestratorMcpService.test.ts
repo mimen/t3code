@@ -43,6 +43,7 @@ import {
 } from "@t3tools/contracts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
+import { messageIsOneShot } from "@t3tools/shared/forkOneShot"; // fork: one-shot
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -2933,6 +2934,132 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               }),
           }),
         ),
+      );
+    }),
+  );
+
+  // fork: cross-project-delegate
+  it.effect("hands a task to another project", () =>
+    Effect.gen(function* () {
+      const elsewhere = ProjectId.make("project:mcp-elsewhere");
+      const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+      const task = makeSubagent({
+        id: taskId,
+        threadId: parentThreadId,
+        runId: parentRunId,
+        parentNodeId,
+        providerInstanceId: codexInstanceId,
+        childThreadId,
+        prompt: "Fix the build.",
+        model: "gpt-5.4",
+        status: "running",
+      });
+      const result = yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        return yield* service
+          .delegateTask(scope, {
+            task: "Fix the build.",
+            target: { projectId: elsewhere },
+            mode: "async",
+            clientRequestId: "delegate-elsewhere-1",
+          })
+          .pipe(Effect.result);
+      }).pipe(
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapProjects: (real) =>
+              ProjectService.ProjectService.of({
+                ...real,
+                getById: (id) =>
+                  Effect.succeedSome(makeProject({ id, workspaceRoot: "/work/elsewhere" })),
+              }),
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                assertProviderInstanceEnabled: () => Effect.void,
+                getThreadRecords: (threadId) =>
+                  Effect.map(Ref.get(dispatched), (commands) =>
+                    threadId === parentThreadId
+                      ? parentProjection(commands.length > 0 ? [task] : [])
+                      : childProjection,
+                  ),
+                dispatch: (command) =>
+                  Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                    Effect.as({ sequence: 1, storedEvents: [subagentUpdatedEvent(1, task)] }),
+                  ),
+              }),
+          }),
+        ),
+      );
+      assert.isTrue(Result.isSuccess(result), "the other project was refused");
+      assert.deepInclude((yield* Ref.get(dispatched))[0], {
+        type: "delegated_task.request",
+        projectId: elsewhere,
+      });
+    }),
+  );
+
+  // fork: one-shot
+  it.effect("creates a thread that settles when done, and leaves the others open", () =>
+    Effect.gen(function* () {
+      const dispatched = yield* Ref.make<ReadonlyArray<OrchestrationV2ServerCommand>>([]);
+      yield* OrchestratorMcpService.OrchestratorMcpService.pipe(
+        Effect.flatMap((service) =>
+          service.createThreads(scope, {
+            threads: [
+              { prompt: "Rename the folder.", settleWhenDone: true },
+              { prompt: "Plan the move." },
+            ],
+            clientRequestId: "create-one-shot-1",
+          }),
+        ),
+        Effect.provide(
+          layerOrchestratorMcp({
+            providers: [
+              providerSnapshot({
+                instanceId: codexInstanceId,
+                driver: ProviderDriverKind.make("codex"),
+                model: "gpt-5.4",
+              }),
+            ],
+            adapterInstanceIds: [codexInstanceId],
+            wrapThreads: (real) =>
+              ThreadManagementService.ThreadManagementService.of({
+                ...real,
+                hasReceipt: () => Effect.succeed(false),
+                isProviderInstanceEnabledForProject: () => Effect.succeed(true),
+                assertProviderInstanceEnabled: () => Effect.void,
+                getThreadRecords: (threadId) =>
+                  Effect.succeed(
+                    threadId === parentThreadId ? parentProjection([]) : childProjection,
+                  ),
+                dispatch: (command) =>
+                  Ref.update(dispatched, (commands) => [...commands, command]).pipe(
+                    Effect.as({ sequence: 1, storedEvents: [] }),
+                  ),
+              }),
+          }),
+        ),
+      );
+      const created = (yield* Ref.get(dispatched)).flatMap((command) =>
+        command.type === "thread.create" ? [command.initialMessage] : [],
+      );
+      assert.deepEqual(
+        created.map((message) => [message?.text, messageIsOneShot(message?.context)]),
+        [
+          ["Rename the folder.", true],
+          ["Plan the move.", false],
+        ],
       );
     }),
   );

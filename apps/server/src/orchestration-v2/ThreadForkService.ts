@@ -107,6 +107,14 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
       const {
         delegatedFrom: _delegatedFrom,
         workflowRun: _workflowRun,
+        // fork: bots — bot state belongs only to the source thread, never its forks.
+        botReport: _botReport,
+        botReply: _botReply,
+        botChatAt: _botChatAt,
+        botLimit: _botLimit,
+        ownerBotThreadId: _ownerBotThreadId,
+        coOwnerBotThreadIds: _coOwnerBotThreadIds, // fork: collab
+        botInbox: _botInbox,
         handoff: _handoff,
         // A side chat or a hidden fork joins no group, and no fork does while Thread groups is off.
         group: _group,
@@ -155,6 +163,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         lastVisitedAt: null,
         // A fork is a new thread; it does not inherit how often the source was opened.
         opens: null,
+        botId: null, // fork: bots
         deletedAt: null,
       };
       const transfer: OrchestrationV2ContextTransfer = {

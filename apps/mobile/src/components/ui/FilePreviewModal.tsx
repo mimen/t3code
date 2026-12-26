@@ -5,10 +5,12 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 
 import type {
   FilePreviewImage,
+  FilePreviewItem,
   FilePreviewModalProps,
   FilePreviewViewerProps,
 } from "./FilePreviewModal.types";
 import { FilePreviewSession } from "./FilePreviewSession";
+import { useControlTheme } from "./useControlTheme"; // fork: inbox
 
 export type {
   FilePreviewItem,
@@ -33,6 +35,12 @@ const NativeControls = requireNativeModule<{
   updateFile(identifier: string, index: number, uri: string | null): Promise<void>;
   dismissFile(identifier: string): Promise<void>;
   isFilePreviewFinished(identifier: string): boolean;
+  // fork: inbox. Absent in an app from before the viewer could choose.
+  offerFileChoice?(identifier: string, title: string, color: string, textColor: string): void;
+  addListener(
+    event: "filePreviewChoose",
+    listener: (event: { readonly identifier: string; readonly index: number }) => void,
+  ): { remove(): void };
 }>("T3NativeControls");
 
 // Null tells the viewer an image failed; undefined means its URL has not arrived yet.
@@ -47,6 +55,29 @@ function NativeFilePreview(props: FilePreviewViewerProps) {
   const [presented] = useState(props.source);
   const delivered = useRef<(string | null | undefined)[]>([]);
   const onRequestClose = useEffectEvent(props.onRequestClose);
+  // fork: inbox
+  const chosen = useEffectEvent((index: number) => {
+    const picture = props.source.kind === "image" ? props.source.images[index] : undefined;
+    if (picture) props.forkChoose?.(picture as FilePreviewItem);
+  });
+  const chooses = props.forkChoose !== undefined;
+  const { colors } = useControlTheme();
+  const readColors = useEffectEvent(
+    () => [colors["--color-primary"], colors["--color-primary-foreground"]] as const,
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- offers the choice before the viewer opens, and hears which picture it was made on
+  useEffect(() => {
+    if (!chooses || !NativeControls.offerFileChoice) return;
+    NativeControls.offerFileChoice(
+      identifier,
+      readMessages()(msg({ context: "verb, picks the picture on screen" })`Choose`),
+      ...readColors(),
+    );
+    const subscription = NativeControls.addListener("filePreviewChoose", (event) => {
+      if (event.identifier === identifier) chosen(event.index);
+    });
+    return () => subscription.remove();
+  }, [chooses, identifier]);
   const onPresent = useEffectEvent((isFinished: () => boolean) => props.onPresent?.(isFinished));
   const onOpenError = useEffectEvent((error: unknown) => {
     if (props.onOpenError) props.onOpenError(error);

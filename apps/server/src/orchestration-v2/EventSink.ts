@@ -483,7 +483,8 @@ const layerBase: Layer.Layer<
       if (
         event.type === "turn-item.updated" &&
         event.payload.type === "user_input_request" &&
-        event.payload.questionAnswer === undefined
+        event.payload.questionAnswer === undefined &&
+        event.payload.forkTalk === undefined // fork: inbox. Undo reopens an item without its answer.
       ) {
         const current = yield* projectionStore.getTurnItem({
           threadId: event.payload.threadId,

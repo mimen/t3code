@@ -82,6 +82,23 @@ describe("mobile slash commands", () => {
     expect(build(false)).toEqual(["pcmd:clear"]);
     expect(build(true, false)).toEqual([]);
   });
+
+  it("offers T3's /settle in place of a provider's, only at the message start", () => {
+    const build = (offersSettle: boolean, atMessageStart = true) =>
+      buildComposerSlashCommandItems({
+        query: "settle",
+        atMessageStart,
+        hasThread: true,
+        offersSettle,
+        selectedProviderStatus: {
+          driver: ProviderDriverKind.make("claudeAgent"),
+          slashCommands: [{ name: "settle", description: "A project command" }],
+        },
+      }).map((item) => item.id);
+    expect(build(true)).toEqual(["cmd:settle"]);
+    expect(build(false)).toEqual(["pcmd:settle"]);
+    expect(build(true, false)).toEqual([]);
+  });
 });
 
 describe("mobile model mentions", () => {

@@ -1,3 +1,7 @@
+import {
+  forkGuardReusedWorktree,
+  type ForkPreparePullRequestOptions,
+} from "./forkReusedWorktreeGuard.ts";
 import * as Arr from "effect/Array";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
@@ -107,6 +111,7 @@ import * as SourceControlRateLimit from "@t3tools/source-control-core/server/Sou
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import type { WithLocalChanges } from "../workspace/workspaceLease.ts";
 import type { ChangeRequest } from "@t3tools/contracts";
+// fork: live-turn-guard
 
 export interface GitActionProgressReporter {
   readonly publish: (event: GitActionProgressEvent) => Effect.Effect<void, never>;
@@ -281,6 +286,8 @@ export class GitManager extends Context.Service<
     ) => Effect.Effect<GitResolvePullRequestResult, GitManagerServiceError>;
     readonly preparePullRequestThread: (
       input: GitPreparePullRequestThreadInput,
+      // fork: live-turn-guard
+      options?: ForkPreparePullRequestOptions,
     ) => Effect.Effect<GitPreparePullRequestThreadResult, GitManagerServiceError>;
     readonly runStackedAction: (
       input: GitRunStackedActionInput,
@@ -4346,7 +4353,8 @@ export const make = Effect.gen(function* () {
 
   const preparePullRequestThread: GitManager["Service"]["preparePullRequestThread"] = Effect.fn(
     "preparePullRequestThread",
-  )(function* (input) {
+    // fork: live-turn-guard
+  )(function* (input, options) {
     const maybeRunSetupScript = (worktreePath: string) => {
       if (!input.threadId) {
         return Effect.void;
@@ -4546,6 +4554,13 @@ export const make = Effect.gen(function* () {
           isOnPullRequestHead: refreshed.onTarget,
         };
       });
+      // fork: live-turn-guard
+      const guardedReuse = forkGuardReusedWorktree(
+        options,
+        pullRequest,
+        localPullRequestBranch,
+        reuseExistingWorktree,
+      );
 
       const findLocalHeadBranch = Effect.fn("findLocalHeadBranch")(function* (cwd: string) {
         let cursor: number | undefined;
@@ -4689,7 +4704,8 @@ export const make = Effect.gen(function* () {
         existingBranchBeforeFetch?.worktreePath &&
         existingBranchBeforeFetchPath !== rootWorktreePath
       ) {
-        return yield* reuseExistingWorktree(existingBranchBeforeFetch.worktreePath);
+        // fork: live-turn-guard
+        return yield* guardedReuse(existingBranchBeforeFetch.worktreePath);
       }
       if (existingBranchBeforeFetchPath === rootWorktreePath) {
         return yield* new GitManagerError({
@@ -4755,7 +4771,8 @@ export const make = Effect.gen(function* () {
         existingBranchAfterFetch?.worktreePath &&
         existingBranchAfterFetchPath !== rootWorktreePath
       ) {
-        return yield* reuseExistingWorktree(existingBranchAfterFetch.worktreePath);
+        // fork: live-turn-guard
+        return yield* guardedReuse(existingBranchAfterFetch.worktreePath);
       }
       if (existingBranchAfterFetchPath === rootWorktreePath) {
         return yield* new GitManagerError({

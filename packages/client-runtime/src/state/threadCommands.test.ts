@@ -398,6 +398,44 @@ describe("remote thread lifecycle commands", () => {
       }),
   );
 
+  // fork: bots. Settling a chat with a bot ends the chat, whatever the bot is doing.
+  it.effect("ends and reopens a bot's chat before the server answers", () =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const show = (botChatAt: string | null) =>
+        h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+          ...SNAPSHOT,
+          threads: [
+            { ...SNAPSHOT.threads[0]!, botId: "scheduler", botChatAt, status: "running" as const },
+          ],
+        });
+      const target = (commandId: string) => ({
+        environmentId: ENVIRONMENT_ID,
+        input: { threadId: THREAD_ID, commandId: CommandId.make(commandId) },
+      });
+      show("2026-12-16T09:00:00.000Z");
+      yield* Effect.forkChild(Effect.exit(h.commands.settle.run(h.registry, target("end"))), {
+        startImmediately: true,
+      });
+      expect(h.registry.get(h.visibleAtom)?.threads[0]).toMatchObject({
+        botChatAt: null,
+        settledOverride: null,
+      });
+      yield* Deferred.fail((yield* Queue.take(h.requests)).reply, new Error("Not now"));
+
+      show(null);
+      const reopen = {
+        ...target("reopen"),
+        input: { ...target("reopen").input, reason: "user" as const },
+      };
+      yield* Effect.forkChild(Effect.exit(h.commands.unsettle.run(h.registry, reopen)), {
+        startImmediately: true,
+      });
+      expect(h.registry.get(h.visibleAtom)?.threads[0]?.botChatAt).toEqual(expect.any(String));
+      yield* Deferred.fail((yield* Queue.take(h.requests)).reply, new Error("Not now"));
+    }),
+  );
+
   it.effect.each(["resume"])("shows restored placement after %s", (when) =>
     Effect.scoped(
       Effect.gen(function* () {

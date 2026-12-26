@@ -23,6 +23,12 @@ export const { connectedEnvironmentIdsAtom, identitiesAtom: environmentIdentitie
     presentationAtom: environmentPresentations.presentationAtom,
   });
 
+// fork: inbox
+export const { environmentsAtom: environmentSummariesAtom } = createEnvironmentSummaryAtoms({
+  catalogValueAtom: environmentCatalog.catalogValueAtom,
+  presentationAtom: environmentPresentations.presentationAtom,
+});
+
 export const threadListEnvironmentsAtom = createThreadListEnvironmentsAtom(
   environmentServerConfigsAtom,
   connectedEnvironmentIdsAtom,

@@ -120,6 +120,8 @@ describe("decodePreferences", () => {
       connectionTracesEnabled: false,
       threadListWorkingShelfExpanded: true,
       threadListCollapsedProjectFolders: ["repo:github.com/t3/code"],
+      forkKeptBots: ["main:favorite"], // fork: bot suggestions
+      forkDismissedBots: ["main:dismissed"],
       threadListToggledGroups: ["group-1", "settled:group-2"],
       threadListSnoozedShelfExpanded: true,
       threadListSettledShelfExpanded: false,

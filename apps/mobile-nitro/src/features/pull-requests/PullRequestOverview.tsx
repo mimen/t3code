@@ -1,3 +1,4 @@
+import { InboxLandingElsewhere } from "../inbox/InboxApproveToLand.tsx"; // fork: inbox
 import { useAtomValue } from "@effect/atom-react";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
@@ -527,7 +528,8 @@ function BranchRow(props: { readonly pr: PullRequestDetail }) {
   );
 }
 
-function MergeControls(props: { readonly pr: PullRequestDetail }) {
+// fork: inbox. Exported, for the merge row of an Inbox page.
+export function MergeControls(props: { readonly pr: PullRequestDetail }) {
   const theme = useTheme();
   const m = useMessages();
   const { params, permissions, action: stateAction, stack } = useOverview();
@@ -953,6 +955,7 @@ export function PullRequestStackCard(props: { readonly number: number }) {
                             repository: params.repository,
                             number: layer.number,
                             title: layer.title ?? `#${layer.number}`,
+                            ...(params.forkLands ? { forkLands: true } : {}), // fork: inbox
                           }),
                       })}
                 />
@@ -982,13 +985,18 @@ export function PullRequestStatusCard(props: {
   readonly pr: PullRequestDetail;
   readonly activity: PullRequestActivity | null;
 }) {
+  const { params } = useOverview(); // fork: inbox
   return (
     <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 20 }}>
       <CardGroup>
         <ChecksRow key="checks" pr={props.pr} />
         <ReviewersRow key="reviewers" pr={props.pr} activity={props.activity} />
         <BranchRow key="branch" pr={props.pr} />
-        <MergeControls key="merge" pr={props.pr} />
+        {params.forkLands ? ( // fork: inbox
+          <InboxLandingElsewhere key="merge" />
+        ) : (
+          <MergeControls key="merge" pr={props.pr} />
+        )}
       </CardGroup>
     </View>
   );

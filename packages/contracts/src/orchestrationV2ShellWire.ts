@@ -79,6 +79,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunRequestedAt: "null",
   latestRunStartedAt: "null",
   latestRunCompletedAt: "null",
+  latestRunAgentSent: "keep", // fork: bots
   latestRunStopRequested: { default: false },
   latestRunBackgroundWake: { default: false },
   latestRunQuiet: { default: false },
@@ -120,6 +121,13 @@ export const THREAD_SHELL_WIRE_POLICY = {
   tags: "keep",
   group: "keep",
   toolOverrides: "keep",
+  botId: "keep", // fork: bots
+  botReport: "keep", // fork: bots
+  botReply: "keep", // fork: bots
+  botChatAt: "keep", // fork: bots
+  botLimit: "keep", // fork: bots
+  ownerBotThreadId: "keep", // fork: bots
+  coOwnerBotThreadIds: "keep", // fork: collab
   lastVisitedAt: "null",
   opens: "null",
   titleRegeneration: "null",

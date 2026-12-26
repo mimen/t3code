@@ -446,7 +446,7 @@ it.layer(layerTest)("ThreadSearch", (it) => {
         );
         assert.deepEqual(
           (yield* search.searchThreads({ query: "pelican" })).matches.map((m) => m.threadId),
-          [listed],
+          [listed, listed], // fork: fleet-search. A title hit's thread also gives its message.
         );
       }),
   );

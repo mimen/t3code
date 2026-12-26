@@ -9,6 +9,7 @@ import {
   type NavigationTab,
 } from "./navigation-tab-order";
 import type { AppSymbolName } from "../../../components/ui/AppSymbol";
+import { FORK_TABS_ELSEWHERE } from "./forkInboxTabPlatform"; // fork: inbox
 import { mobilePreferencesAtom } from "../../../state/preferences";
 import { PullRequestGlyph } from "../../pull-requests/pullRequestGlyphs";
 import { useWorkspaceTabsSelector } from "./WorkspaceTabsContext";
@@ -26,6 +27,8 @@ export const WORKSPACE_TAB_LABELS = {
 
 export const NAVIGATION_TAB_ICONS = {
   threads: "text.bubble",
+  inbox: "tray", // fork: inbox
+  bots: "robot", // fork: bots-tab
   pullRequests: PullRequestGlyph.pullRequest,
   issues: "git.issue",
   workflows: "point.3.connected.trianglepath.dotted",
@@ -40,11 +43,17 @@ export function useNavigationTabOrder() {
   return resolveWorkspaceTabOrder(saved);
 }
 
-export function useHiddenNavigationTabs() {
+function useHiddenChosenTabs() {
+  // fork: bots-tab, inbox. Upstream's hook, wrapped below.
   const preferences = useAtomValue(mobilePreferencesAtom);
   const selected = useWorkspaceTabsSelector((state) => state.selectedTab) ?? "threads";
   const saved = AsyncResult.isSuccess(preferences) ? preferences.value : undefined;
   return effectiveHiddenNavigationTabs(saved?.hiddenNavigationTabs, selected, saved?.sharedSlotTab);
+}
+
+// fork: bots-tab, inbox
+export function useHiddenNavigationTabs() {
+  return [...useHiddenChosenTabs(), ...FORK_TABS_ELSEWHERE];
 }
 
 export function useEnabledNavigationTabs() {

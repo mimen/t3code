@@ -35,6 +35,8 @@ const PreferenceFields = {
     customInstructions: Schema.String,
     truncated: Schema.Boolean,
   }),
+  textGenerationModelSelection: ServerSettings.fields.textGenerationModelSelection,
+  forkTextGenerationFallbacks: ServerSettings.fields.forkTextGenerationFallbacks, // fork: text-generation-fallbacks
 };
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -93,6 +95,8 @@ const EnvironmentPreferencesTool = Tool.make("t3_environment_preferences_update"
     enableProviderUpdateChecks: ServerSettingsPatch.fields.enableProviderUpdateChecks,
     backgroundActivity: Schema.optionalKey(Schema.Struct({ profile: BackgroundActivityProfile })),
     sourceControlWritingStyle: ServerSettingsPatch.fields.sourceControlWritingStyle,
+    textGenerationModelSelection: ServerSettingsPatch.fields.textGenerationModelSelection,
+    forkTextGenerationFallbacks: ServerSettingsPatch.fields.forkTextGenerationFallbacks, // fork: text-generation-fallbacks
   }),
   success: Schema.Struct(PreferenceFields),
 }).annotate(Tool.Destructive, true);

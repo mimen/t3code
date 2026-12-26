@@ -11,6 +11,8 @@ import * as Scope from "effect/Scope";
 import * as Electron from "electron";
 import { AppImageUpdater, autoUpdater, DebUpdater, MacUpdater } from "electron-updater";
 
+import { enableForkMacPrepareInstall, runForkMacPrepareInstall } from "./forkMacPrepareInstall.ts"; // fork: auto-update
+
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
 
@@ -291,6 +293,12 @@ export const make = ElectronUpdater.of({
   setAutoInstallOnAppQuit: Effect.fn("ElectronUpdater.setAutoInstallOnAppQuit")(function (value) {
     return Effect.suspend(() => {
       autoUpdater.autoInstallOnAppQuit = value;
+      // fork: auto-update -- MacUpdater stages on update-downloaded when autoInstallOnAppQuit is true.
+      enableForkMacPrepareInstall(value, autoUpdater instanceof MacUpdater, {
+        autoUpdater,
+        native: Electron.autoUpdater,
+        MakeError: ElectronUpdaterQuitAndInstallError,
+      });
       return Effect.void;
     });
   }),
@@ -353,7 +361,8 @@ export const make = ElectronUpdater.of({
       catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
-  prepareInstall: prepareInstall(),
+  // fork: auto-update -- delegate to forkMacPrepareInstall once autoInstallOnAppQuit is enabled on macOS.
+  prepareInstall: runForkMacPrepareInstall(prepareInstall),
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function ({
     isSilent,
     isForceRunAfter,

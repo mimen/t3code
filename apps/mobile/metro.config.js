@@ -118,3 +118,6 @@ module.exports = Promise.all([generateMobileThirdPartyLicenses(), prepareStreamS
       polyfills: { rem: 14 },
     }),
 );
+
+// fork: branding
+module.exports = module.exports.then(require("./plugins/withSproutBrand.cjs"));

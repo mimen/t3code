@@ -132,6 +132,16 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverDisableAcpRegistryProvider]: AuthProvidersManageScope,
   [WS_METHODS.serverLogoutAcpRegistry]: AuthProvidersManageScope,
   [WS_METHODS.serverDiscoverSourceControl]: AuthOrchestrationReadScope,
+  [WS_METHODS.forkBotsList]: AuthOrchestrationReadScope, // fork: bots
+  [WS_METHODS.forkBotQueue]: AuthOrchestrationReadScope, // fork: bots
+  [WS_METHODS.forkBotQuestions]: AuthOrchestrationReadScope, // fork: bots
+  // fork: inbox
+  [WS_METHODS.forkInboxList]: AuthOrchestrationReadScope,
+  [WS_METHODS.forkInboxItem]: AuthOrchestrationReadScope,
+  [WS_METHODS.forkInboxHistory]: AuthOrchestrationReadScope,
+  [WS_METHODS.forkInboxBriefings]: AuthOrchestrationReadScope,
+  [WS_METHODS.forkCommaDraftHistory]: AuthOrchestrationOperateScope, // fork: comma-drafts
+  [WS_METHODS.forkCommaDraftAct]: AuthOrchestrationOperateScope, // fork: comma-drafts
   [WS_METHODS.serverGetTraceDiagnostics]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverGetProcessDiagnostics]: AuthDiagnosticsReadScope,
   // Thread load balancing reads host load, so it needs thread scope rather than diagnostics scope.
@@ -371,6 +381,13 @@ const requiredScopesForRpcCall = (
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));
+  }
+  // fork: inbox. Running a reviewed Inbox action from a terminal starts agent work.
+  if (
+    method === WS_METHODS.terminalWrite &&
+    (payload as { readonly forkInboxAction?: unknown }).forkInboxAction !== undefined
+  ) {
+    return [AuthTerminalOperateScope, AuthOrchestrationOperateScope];
   }
   const guarded = clientRpcRequiredScopes(method, payload);
   const scopes = guarded.length > 0 ? guarded : [requiredScopeForRpcMethod(method)];

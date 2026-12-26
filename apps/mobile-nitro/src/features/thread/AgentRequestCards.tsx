@@ -1,3 +1,4 @@
+import { refreshInbox } from "../../state/forkInbox.ts"; // fork: inbox
 import { useAtomValue } from "@effect/atom-react";
 import {
   feedbackCardPreview,
@@ -29,6 +30,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  isCommaDraftActivityGroup, // fork: comma-drafts
   isFeedbackRequestActivityGroup,
   isHandoffRequestActivityGroup,
   isLinkRequestActivityGroup,
@@ -46,6 +48,7 @@ import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { Text, View } from "nitro-ui-renderer";
 
+import type { ReactNode } from "react"; // fork: inbox
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
 import { openUrl } from "../../platform/native.ts";
 import { appAtomRegistry } from "../../state/registry.ts";
@@ -57,6 +60,7 @@ import { Pressable } from "../../ui/Pressable.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { alert, promptSecrets } from "../../ui/uikit.ts";
 import { Switch } from "../settings/controls.tsx";
+import { CommaDraftCard } from "./CommaDraftCard.tsx"; // fork: comma-drafts
 import { HandoffRequestCard } from "./HandoffRequestCard.tsx";
 import { LinkRequestCard } from "./LinkRequestCard.tsx";
 import {
@@ -75,7 +79,8 @@ export const isAgentRequestActivityGroup = (entry: ActivityGroup) =>
   isSecretRequestActivityGroup(entry) ||
   isFeedbackRequestActivityGroup(entry) ||
   isHandoffRequestActivityGroup(entry) ||
-  isLinkRequestActivityGroup(entry);
+  isLinkRequestActivityGroup(entry) ||
+  isCommaDraftActivityGroup(entry); // fork: comma-drafts
 
 /** apps/mobile's SecretRequestCard, FeedbackRequestCard, HandoffRequestCard and LinkRequestCard. */
 export function AgentRequestCard(props: {
@@ -92,6 +97,8 @@ export function AgentRequestCard(props: {
       <HandoffRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : projectedItem.item.type === "link_request" ? (
       <LinkRequestCard environmentId={props.environmentId} projectedItem={projectedItem} />
+    ) : projectedItem.item.type === "comma_draft" ? ( // fork: comma-drafts
+      <CommaDraftCard environmentId={props.environmentId} projectedItem={projectedItem} />
     ) : null;
   return <View layout={{ paddingLeft: 16, paddingRight: 16, paddingBottom: 12 }}>{content}</View>;
 }
@@ -133,19 +140,47 @@ function Chip(props: {
   );
 }
 
+/** fork: inbox. A page says why above the card, and moves on once it is answered. */
+interface ForkSecretPage {
+  readonly header: ReactNode;
+  readonly onAnswered: () => void;
+}
+export { SecretRequestCard }; // fork: inbox
+
 const NO_SOURCES: ReadonlyArray<SecretRequestSource> = [];
 const answerOptions = { reportFailure: false, reportDefect: false } as const;
 
 function SecretRequestCard(props: {
   readonly environmentId: EnvironmentId;
   readonly projectedItem: OrchestrationV2ProjectedTurnItem;
+  readonly forkPage?: ForkSecretPage; // fork: inbox
 }) {
   const m = useMessages();
   const { item, visibility } = props.projectedItem;
+  const canAnswer = useAtomValue(
+    serverEnvironment.answerSecretRequest.permissionAtom(props.environmentId),
+  ); // fork: inbox
   if (item.type !== "secret_request") return null;
-  const display = secretRequestDisplay(item, visibility, m);
+  const display = secretRequestDisplay(
+    item,
+    item.threadId === props.projectedItem.sourceThreadId ? visibility : "inherited",
+    m,
+  );
   if (display.kind === "pending") {
-    return <PendingSecretRequest environmentId={props.environmentId} item={item} />;
+    if (!canAnswer)
+      return (
+        <RequestOutcome
+          icon="lock"
+          label={item.label + " · " + m(msg("This connection cannot submit answers."))}
+        />
+      ); // fork: inbox
+    return (
+      <PendingSecretRequest
+        environmentId={props.environmentId}
+        item={item}
+        forkPage={props.forkPage} // fork: inbox
+      />
+    );
   }
   return (
     <RequestOutcome
@@ -169,6 +204,7 @@ function SecretRequestCard(props: {
 function PendingSecretRequest(props: {
   readonly environmentId: EnvironmentId;
   readonly item: SecretRequestItem;
+  readonly forkPage?: ForkSecretPage | undefined; // fork: inbox
 }) {
   const theme = useTheme();
   const m = useMessages();
@@ -209,6 +245,8 @@ function PendingSecretRequest(props: {
     setSubmitting(false);
     if (result._tag === "Success") {
       setReference("");
+      refreshInbox(props.environmentId); // fork: inbox
+      props.forkPage?.onAnswered(); // fork: inbox
     } else if (!isAtomCommandInterrupted(result)) {
       setError(secretRequestFailureMessage(squashAtomCommandFailure(result), mNow));
     }
@@ -257,7 +295,9 @@ function PendingSecretRequest(props: {
 
   return (
     <Card>
-      <RequestTitle title={item.label} detail={item.reason} singleLine />
+      {props.forkPage?.header /* fork: inbox */ ?? (
+        <RequestTitle title={item.label} detail={item.reason} singleLine />
+      )}
       {link !== null ? (
         <View layout={{ gap: 6 }}>
           <Button

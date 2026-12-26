@@ -13,6 +13,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+// fork: live-turn-guard
+import { forkWatchPromptRendererDisconnect } from "./forkSshPromptDisconnect.ts";
 import {
   SSH_PASSWORD_PROMPT_CHANNEL,
   SSH_PASSWORD_PROMPT_SETTLED_CHANNEL,
@@ -381,7 +383,10 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
         window.value.webContents.send(SSH_PASSWORD_PROMPT_SETTLED_CHANNEL, requestId);
       }
     }).pipe(Effect.ignore);
+    // fork: live-turn-guard
+    let stopWatchingRenderer = () => {};
     const cleanup = runPresentationOperation("remove-window-close-listener", () => {
+      stopWatchingRenderer(); // fork: live-turn-guard
       if (!window.value.isDestroyed()) {
         window.value.removeListener("closed", cancelOnWindowClosed);
       }
@@ -433,9 +438,14 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
           stage: "before-presentation",
         });
       }
-      yield* runPresentationOperation("register-window-close-listener", () =>
-        window.value.once("closed", cancelOnWindowClosed),
-      );
+      yield* runPresentationOperation("register-window-close-listener", () => {
+        window.value.once("closed", cancelOnWindowClosed);
+        // fork: live-turn-guard
+        stopWatchingRenderer = forkWatchPromptRendererDisconnect(
+          window.value,
+          cancelOnWindowClosed,
+        );
+      });
       return yield* Effect.gen(function* () {
         yield* runPresentationOperation("send-prompt-request", () =>
           window.value.webContents.send(SSH_PASSWORD_PROMPT_CHANNEL, promptRequest),

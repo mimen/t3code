@@ -1,3 +1,4 @@
+import { ForkQuestionsButton, sendForkReply } from "./forkComposer"; // fork: questions-button, inbox
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
 import type { ComposerTextPaste } from "../../native/T3ComposerEditor.types";
@@ -41,6 +42,7 @@ import {
   type RefObject,
 } from "react";
 import { Keyboard, Platform, View } from "react-native";
+import { isSettleComposerCommand } from "@t3tools/shared/composerTrigger"; // fork: settle-command
 import { composerImageGallery } from "../../lib/composerImageGallery";
 import { filePreviewGallery } from "../../lib/filePreviewGallery";
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
@@ -154,6 +156,15 @@ export const THREAD_COMPOSER_BOTTOM_GUTTER = COMPOSER_BOTTOM_GUTTER;
 const NO_MACHINES: ReadonlyArray<ComposerEnvironmentCandidate> = [];
 
 export interface ThreadComposerProps {
+  /** fork: inbox. The draft is an answer to a question instead of a message. */
+  readonly forkReply?: {
+    readonly settingsDraftKey: string | undefined;
+    readonly ready: boolean;
+    readonly bar: ReactNode;
+    readonly send: () => Promise<void>;
+    /** Leaves the bot on the model it runs on. */
+    readonly hidesModel?: boolean;
+  };
   readonly isDraft?: boolean;
   readonly canOperateThread: boolean;
   readonly placeholder: string;
@@ -173,6 +184,7 @@ export interface ThreadComposerProps {
     readonly keepFullHistory: boolean;
     readonly toggleKeepFullHistory: () => void;
   } | null;
+  readonly onSettleThread?: (() => void) | undefined; // fork: settle-command
   /** Arms a fresh session for the next message; absent where `/clear` is unavailable. */
   readonly onFreshSession?: () => void;
   readonly offersSideChat?: boolean;
@@ -305,7 +317,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
           : StackActions.push("ThreadSettingsSheet", {
               environmentId: props.environmentId,
               threadId: props.selectedThread.id,
-              draftKey: composerDraftKey,
+              draftKey: props.forkReply?.settingsDraftKey ?? composerDraftKey, // fork: inbox
             } satisfies ExistingThreadSettingsRouteParams),
       );
     },
@@ -329,15 +341,17 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     props.isDraft || getQueuedRunEdit(composerOwnerKey)?.runId === queuedEdit?.edit.runId;
   const queuedEditAttachments =
     queuedEdit === null ? [] : keptQueuedEditAttachments(queuedEdit.edit, draftContext);
-  const hasContent =
+  const holdsContent =
+    props.forkReply?.ready || // fork: inbox. A picked option is an answer too.
     draftMessage.trim().length > 0 ||
     draftAttachments.length > 0 ||
     queuedEditAttachments.length > 0;
-  const showStopAction = !hasContent && props.canStopThread && queuedEdit === null;
+  const hasContent = props.forkReply ? props.forkReply.ready : holdsContent; // fork: inbox
+  const showStopAction = !holdsContent && props.canStopThread && queuedEdit === null;
   const onResumeQueue = props.onResumeQueue;
   const [resumingQueue, setResumingQueue] = useState(false);
   const showResumeAction =
-    !hasContent && !showStopAction && queuedEdit === null && onResumeQueue !== null;
+    !holdsContent && !showStopAction && queuedEdit === null && onResumeQueue !== null; // fork: inbox
   const handleResumeQueue = async () => {
     if (resumingQueue || onResumeQueue === null) return;
     setResumingQueue(true);
@@ -401,6 +415,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     );
   const draftRunsLocally = composerRunsDraftLocally({
     text: draftMessage,
+    settle: props.onSettleThread !== undefined && draftContext === undefined, // fork: settle-command
     holdsOnlyText: draftAttachments.length === 0,
     // A redirect's text answers its approval, so `/side` there is that text.
     sideChat: !props.redirectsApproval,
@@ -469,6 +484,8 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     offersUsageLimits: usageLimitsOffered,
     onUsageLimits:
       usageLimitsOffered && draftAttachments.length === 0 ? openUsageLimits : undefined,
+    onSettleThread: props.onSettleThread, // fork: settle-command
+    enabled: !props.forkReply, // fork: inbox. An answer has no commands.
     onOpenModelPicker: settingsSheetPresentation.open,
     modelOptions: mentionModelOptions,
     modelProviders: props.serverConfig?.providers,
@@ -690,6 +707,12 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
     onEditorFocusChange?.(false);
   };
   const handleSend = async (followUp?: ActiveTurnComposerAction) => {
+    // fork: inbox
+    if (props.forkReply) {
+      const locked = isSubmissionLocked || sendBlockedReason !== null;
+      const held = locked || nativePasteSubmit.deferSend(followUp);
+      return held ? undefined : sendForkReply(props.forkReply, inputRef.current);
+    }
     if (isSubmissionLocked || sendBlockedReason !== null) return;
     // Native can accept a paste before the render that disables Send.
     if (nativePasteSubmit.deferSend(followUp)) return;
@@ -722,6 +745,13 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
         )
       );
     };
+    // fork: settle-command
+    const plain = draftAtSend.attachments.length === 0 && draftAtSend.context === undefined;
+    if (props.onSettleThread && plain && isSettleComposerCommand(draftAtSend.text)) {
+      inFlightThreadIdsRef.current.delete(threadKey);
+      onChangeDraftMessage("");
+      return props.onSettleThread();
+    }
     const sent = await settlePromise(() => onSendMessage(followUp, stillSendable));
     inFlightThreadIdsRef.current.delete(threadKey);
     if (AsyncResult.isFailure(sent)) {
@@ -991,6 +1021,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
             paddingVertical: surfacePaddingVertical,
           }}
         >
+          {props.forkReply?.bar /* fork: inbox */}
           {showsCommandMenu ? dictationError : null}
           {showAttachmentStrip ? editingAttachments : null}
           {attachmentBlockReason !== null ? (
@@ -1025,6 +1056,19 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                 onPickMedia={props.onPickDraftMedia}
                 onPickFiles={props.onPickDraftFiles}
               />
+              {/* fork: questions-button */}
+              {hasContent || queuedEdit !== null || props.forkReply ? null : (
+                <ForkQuestionsButton
+                  botId={props.selectedThread.botId}
+                  showSqueeze={
+                    !props.isDraft && pendingNativeImageCount === 0 && !voiceInput.sendPending
+                  }
+                  draftKey={composerDraftKey}
+                  size={usesLargeControls ? "large" : "regular"}
+                  disabled={isSubmissionLocked || !canSendAfterDictation}
+                  send={() => void handleSend()}
+                />
+              )}
               <Animated.View
                 className="min-w-0 flex-1"
                 onLayout={compactEditor.onEditorLayout}
@@ -1224,7 +1268,7 @@ export const ThreadComposer = function ThreadComposer(props: ThreadComposerProps
                   entering={compactEditor.toolbarControlsEntering}
                 >
                   {compactControl}
-                  {modelControl}
+                  {props.forkReply?.hidesModel /* fork: inbox */ ? null : modelControl}
                 </Animated.View>
                 <ComposerDictationButton
                   size={usesLargeControls ? "large" : "regular"}
