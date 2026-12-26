@@ -4,6 +4,7 @@ import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 
 import { AuthMcpClientAccess } from "./auth.ts";
+import { ForkBotHandoff } from "./forkBotHandoff.ts"; // fork: bots
 import {
   ContextTransferId,
   EnvironmentId,
@@ -942,6 +943,7 @@ export const OrchestratorMcpThreadImportInput = Schema.Struct({
   messages: Schema.Array(OrchestratorMcpImportedMessage).check(Schema.isMaxLength(2_000)),
   /** Sent as the thread's first message here, so its agent picks up where it left off. */
   continuationPrompt: Schema.optional(OrchestratorMcpPrompt),
+  forkBot: Schema.optional(ForkBotHandoff), // fork: bots
 });
 export type OrchestratorMcpThreadImportInput = typeof OrchestratorMcpThreadImportInput.Type;
 

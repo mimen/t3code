@@ -22,9 +22,13 @@ export type ForkBotsTabView = "bots" | "chats" | "all";
 export function forkBotsTabThreads<
   Thread extends Pick<EnvironmentThreadShell, "botId" | "botChatAt" | "settledOverride"> & {
     readonly ownerBotThreadId?: unknown;
+    readonly handoff?: EnvironmentThreadShell["handoff"];
   },
 >(threads: ReadonlyArray<Thread>, view: ForkBotsTabView): ReadonlyArray<Thread> {
-  if (view === "all") return threads;
-  if (view === "chats") return splitBotThreads(threads).others;
-  return threads.filter((thread) => thread.botId != null || thread.ownerBotThreadId != null);
+  const active = threads.some((thread) => thread.handoff?.state === "departed")
+    ? threads.filter((thread) => thread.handoff?.state !== "departed")
+    : threads;
+  if (view === "all") return active;
+  if (view === "chats") return splitBotThreads(active).others;
+  return active.filter((thread) => thread.botId != null || thread.ownerBotThreadId != null);
 }

@@ -316,10 +316,9 @@ export const threadCanMoveNow = (
   thread: Pick<
     EnvironmentThreadShell,
     "handoff" | "runtime" | "source" | "archivedAt" | "pendingBackgroundTasks"
-  > & { readonly botId?: string | null }, // fork: bots
+  >,
 ): boolean =>
   thread.archivedAt === null &&
-  thread.botId == null && // fork: bots
   (thread.source.linkOrigin === undefined || !linkOriginIsFenced(thread.source.linkOrigin)) &&
   threadCanStartHandoff(thread.handoff) &&
   !threadRuntimeIsActive(thread.runtime) &&

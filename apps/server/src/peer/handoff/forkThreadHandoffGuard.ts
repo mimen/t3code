@@ -1,7 +1,6 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type {
-  OrchestrationV2AppThread,
   OrchestrationV2ThreadHandoff,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
@@ -10,15 +9,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
 
-const BOT_HANDOFF_REFUSAL = "Bot threads stay on their machine and cannot be moved.";
-
 const BACKGROUND_WORK_STILL_RUNS =
   "Background commands or monitors are still running in this thread. Move it once they finish, or stop them and move it.";
-
-/** Refuses moving fork bot threads, whose identity, inbox and schedules stay on their host. */
-export const forkRefuseThreadHandoff = (
-  thread: Pick<OrchestrationV2AppThread, "botId">,
-): string | undefined => (thread.botId != null ? BOT_HANDOFF_REFUSAL : undefined);
 
 /**
  * Why commands and monitors keep a thread here: they outlive their turn and still change the
@@ -108,22 +100,6 @@ export const forkLinkGone = <Id, E>(
             Option.isNone(found) ? forkLinkGoneMessage(handoff.label) : undefined,
           ),
         );
-
-export const forkRefusedHandoffOptions = <
-  Id,
-  L extends { readonly environmentId: Id; readonly label: string },
->(
-  links: ReadonlyArray<L>,
-  reason: string,
-) => ({
-  options: links.map((link) => ({
-    environmentId: link.environmentId,
-    label: link.label,
-    projectId: null,
-    reason,
-  })),
-  scratch: false,
-});
 
 const MAX_SCHEDULE_NOTICE_CHARS = 4_000;
 const MAX_SCHEDULE_PROMPT_CHARS = 240;

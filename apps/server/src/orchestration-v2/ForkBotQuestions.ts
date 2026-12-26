@@ -144,6 +144,7 @@ export const makeForkBotQuestions = Effect.gen(function* () {
       WHERE r.status = 'pending'
         AND r.kind = 'user_input'
         AND t.archived_at IS NULL AND t.deleted_at IS NULL
+        AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
         AND (json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled')
         AND (json_extract(t.payload_json, '$.botId') IS NOT NULL OR json_extract(r.payload_json, '$.responseCapability.type') = 'message')
         ${cursor ? sql`AND (r.created_at,r.runtime_request_id) > (${cursor.createdAt},${cursor.requestId})` : sql``}
@@ -209,6 +210,7 @@ export const makeForkBotQuestions = Effect.gen(function* () {
       JOIN orchestration_v2_projection_threads t ON t.thread_id=i.thread_id
       WHERE i.turn_item_id GLOB 'comma-draft:*' AND i.type = 'comma_draft'
         AND t.archived_at IS NULL AND t.deleted_at IS NULL
+        AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
         AND (json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled')
         AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs r WHERE r.run_id=i.run_id AND r.status='rolled_back')
         AND json_extract(i.payload_json, '$.draftStatus') = 'open'
@@ -276,6 +278,7 @@ export const makeForkBotQuestions = Effect.gen(function* () {
         AND r.status IN ('preparing','starting','running','waiting')
         AND json_extract(i.payload_json,'$.secretStatus')='pending'
         AND t.archived_at IS NULL AND t.deleted_at IS NULL
+        AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'
         AND (json_extract(t.payload_json, '$.botId') IS NULL OR json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled')
         ${after?.secrets ? sql`AND r.thread_id > ${after.secrets}` : sql``}
     )

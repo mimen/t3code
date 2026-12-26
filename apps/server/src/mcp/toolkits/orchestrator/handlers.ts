@@ -14,6 +14,7 @@ import * as ToolFailures from "../../ToolFailures.ts";
 import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import { forkOwnLaunchedThreads } from "../../forkThreadOwners.ts"; // fork: bots
+import { forkRedirectDepartedBotSend } from "../../forkBotRedirect.ts"; // fork: bots
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
@@ -235,6 +236,8 @@ const handlers = {
       (input) =>
         Effect.gen(function* () {
           const scope = yield* McpInvocationContext.McpInvocationContext;
+          const redirected = yield* forkRedirectDepartedBotSend(scope, input); // fork: bots
+          if (redirected !== undefined) return redirected;
           const service = yield* OrchestratorMcpService.OrchestratorMcpService;
           return yield* service.sendToThread(scope, input);
         }),

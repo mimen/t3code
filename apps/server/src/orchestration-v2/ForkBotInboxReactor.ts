@@ -36,6 +36,8 @@ const AUTO_WAKE_FAILURE_COOLDOWN_MS = 5 * 60_000;
 
 const countedInbox = (inbox: OrchestrationV2AppThread["botInbox"]) =>
   (inbox ?? []).filter((message) => !isForkCollabNote(message.messageId));
+const isDepartingOrDeparted = (thread: Pick<OrchestrationV2AppThread, "handoff">) =>
+  thread.handoff?.state === "departing" || thread.handoff?.state === "departed";
 
 /**
  * Fork: steers waiting inbox messages into each newly running non-retry turn, re-queues any
@@ -73,7 +75,13 @@ const make = Effect.gen(function* () {
         "messages",
       ]);
       // Any thread's inbox: bots get messages here, and sent Comma drafts leave a note (fork: comma-drafts).
-      if (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent") return;
+      if (
+        thread.archivedAt !== null ||
+        thread.lineage.relationshipToParent === "subagent" ||
+        isDepartingOrDeparted(thread)
+      ) {
+        return;
+      }
       const activeRun =
         runs.find((run) => run.status === "running" || run.status === "starting") ??
         runs.reduce<OrchestrationV2Run | undefined>(
@@ -159,7 +167,13 @@ const make = Effect.gen(function* () {
         turnItemTypes: ["user_message"],
         turnItemStatuses: ["cancelled"],
       });
-      if (thread.archivedAt !== null || thread.lineage.relationshipToParent === "subagent") return;
+      if (
+        thread.archivedAt !== null ||
+        thread.lineage.relationshipToParent === "subagent" ||
+        isDepartingOrDeparted(thread)
+      ) {
+        return;
+      }
       const prefix = `fork-bot-inbox:${threadId}:`;
       const cancelled = turnItems
         .filter(
@@ -205,8 +219,10 @@ const make = Effect.gen(function* () {
       if (
         !thread.botId ||
         thread.archivedAt !== null ||
-        thread.lineage.relationshipToParent === "subagent"
+        thread.lineage.relationshipToParent === "subagent" ||
+        isDepartingOrDeparted(thread)
       ) {
+        deferredAutoWake.delete(threadId);
         return;
       }
       // fork: collab. Notes about shared threads wait for the bot's own next run.
@@ -319,7 +335,8 @@ const make = Effect.gen(function* () {
           event.type === "thread.bot-set" &&
           event.payload.botId != null &&
           event.payload.archivedAt === null &&
-          event.payload.lineage.relationshipToParent !== "subagent"
+          event.payload.lineage.relationshipToParent !== "subagent" &&
+          !isDepartingOrDeparted(event.payload)
         ) {
           if (countedInbox(event.payload.botInbox).length >= FORK_BOT_INBOX_AUTO_WAKE_THRESHOLD) {
             deferredAutoWake.add(event.threadId);

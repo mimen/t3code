@@ -136,7 +136,8 @@ interface DraftRow {
 export const makeForkInboxIndex = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   const botThread = sql`t.archived_at IS NULL AND t.deleted_at IS NULL
-    AND json_extract(t.payload_json, '$.botId') IS NOT NULL`;
+    AND json_extract(t.payload_json, '$.botId') IS NOT NULL
+    AND json_extract(t.payload_json, '$.handoff.state') IS NOT 'departed'`;
   const liveBotThread = sql`${botThread}
     AND json_extract(t.payload_json, '$.settledOverride') IS NOT 'settled'`;
   const notRolledBack = sql`NOT EXISTS (

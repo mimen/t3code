@@ -34,6 +34,7 @@ export const makeForkBotQueue = Effect.gen(function* () {
       WHERE archived_at IS NULL
         AND deleted_at IS NULL
         AND json_extract(payload_json, '$.botId') IS NOT NULL
+        AND json_extract(payload_json, '$.handoff.state') IS NOT 'departed'
       ORDER BY settled, json_extract(payload_json, '$.botReport.reportedAt') DESC
     `.pipe(NodeSqliteClient.readOnly);
     const seen = new Set<string>();
